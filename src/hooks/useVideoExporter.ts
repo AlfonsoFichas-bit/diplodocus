@@ -13,7 +13,8 @@ export interface StartRecordingParams {
   title: string;
   hasAudio: boolean;
   getAudioTracks: () => Promise<MediaStreamTrack[]>;
-  onBeforeStart: () => Promise<void>;
+  onPrepare: () => Promise<void>;
+  onStarted: () => Promise<void>;
   onAfterStop: () => void;
   showToast: (message: string, type?: ToastType) => void;
 }
@@ -43,7 +44,7 @@ export function useVideoExporter() {
       chunksRef.current = [];
       setIsRecording(true);
 
-      await params.onBeforeStart();
+      await params.onPrepare();
 
       const canvasStream = params.canvas.captureStream(params.fps);
       const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
@@ -112,6 +113,8 @@ export function useVideoExporter() {
       };
 
       recorder.start(250);
+      await params.onStarted();
+
       params.showToast(
         `Grabando en ${params.width}×${params.height} a ${params.fps} FPS... Mantén esta ventana activa.`,
         "info",
@@ -119,6 +122,10 @@ export function useVideoExporter() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("Error al iniciar la grabación:", err);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        cancelFlagRef.current = true;
+        recorderRef.current.stop();
+      }
       recorderRef.current = null;
       setIsRecording(false);
       params.onAfterStop();

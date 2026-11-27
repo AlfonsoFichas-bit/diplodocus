@@ -16,6 +16,8 @@ export interface UseAudioEngineOptions {
 
 /**
  * Encapsula el elemento <audio> y el grafo de Web Audio API (sin duplicar nodos).
+ * El volumen y silencio de monitoreo se controlan exclusivamente con monitorGain
+ * para no silenciar la pista enviada a recordDest durante la exportación.
  */
 export function useAudioEngine({
   volume,
@@ -27,59 +29,65 @@ export function useAudioEngine({
   const graphRef = useRef<AudioGraph | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
-  const updateMonitorGain = useCallback(() => {
-    const graph = graphRef.current;
-    if (!graph) return;
-    const shouldMute = isMuted || (isRecording && muteDuringRecord);
-    graph.monitorGain.gain.value = shouldMute ? 0 : volume;
-  }, [isMuted, isRecording, muteDuringRecord, volume]);
+  const applyMonitorGain = useCallback(
+    (forceMute?: boolean) => {
+      const graph = graphRef.current;
+      if (!graph) return;
+      const shouldMute =
+        forceMute ?? (isMuted || (isRecording && muteDuringRecord));
+      graph.monitorGain.gain.value = shouldMute ? 0 : volume;
+    },
+    [isMuted, isRecording, muteDuringRecord, volume],
+  );
 
   useEffect(() => {
-    updateMonitorGain();
-  }, [updateMonitorGain]);
+    applyMonitorGain();
+  }, [applyMonitorGain]);
 
-  useEffect(() => {
-    if (audioRef.current) {
-      audioRef.current.volume = volume;
-      audioRef.current.muted = isMuted;
-    }
-  }, [volume, isMuted]);
+  const initAudioGraph = useCallback(
+    async (options?: { forceMuteMonitor?: boolean }) => {
+      const audioEl = audioRef.current;
+      if (!audioEl) return null;
 
-  const initAudioGraph = useCallback(async () => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return null;
+      try {
+        if (!graphRef.current) {
+          const AudioContextClass =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext })
+              .webkitAudioContext;
+          const ctx = new AudioContextClass();
+          const source = ctx.createMediaElementSource(audioEl);
+          const monitorGain = ctx.createGain();
+          const recordDest = ctx.createMediaStreamDestination();
 
-    try {
-      if (!graphRef.current) {
-        const AudioContextClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        const ctx = new AudioContextClass();
-        const source = ctx.createMediaElementSource(audioEl);
-        const monitorGain = ctx.createGain();
-        const recordDest = ctx.createMediaStreamDestination();
+          // Mantener el elemento <audio> sin mute para que recordDest reciba señal siempre
+          audioEl.volume = 1;
+          audioEl.muted = false;
 
-        source.connect(monitorGain);
-        monitorGain.connect(ctx.destination);
-        source.connect(recordDest);
+          source.connect(monitorGain);
+          monitorGain.connect(ctx.destination);
+          source.connect(recordDest);
 
-        graphRef.current = { ctx, source, monitorGain, recordDest };
+          graphRef.current = { ctx, source, monitorGain, recordDest };
+        }
+
+        if (graphRef.current.ctx.state === "suspended") {
+          await graphRef.current.ctx.resume();
+        }
+
+        const shouldMute =
+          options?.forceMuteMonitor ??
+          (isMuted || (isRecording && muteDuringRecord));
+        graphRef.current.monitorGain.gain.value = shouldMute ? 0 : volume;
+
+        return graphRef.current;
+      } catch (err) {
+        console.error("Error iniciando AudioContext:", err);
+        return null;
       }
-
-      if (graphRef.current.ctx.state === "suspended") {
-        await graphRef.current.ctx.resume();
-      }
-
-      const shouldMute = isMuted || (isRecording && muteDuringRecord);
-      graphRef.current.monitorGain.gain.value = shouldMute ? 0 : volume;
-
-      return graphRef.current;
-    } catch (err) {
-      console.error("Error iniciando AudioContext:", err);
-      return null;
-    }
-  }, [isMuted, isRecording, muteDuringRecord, volume]);
+    },
+    [isMuted, isRecording, muteDuringRecord, volume],
+  );
 
   const loadAudioFile = useCallback((file: File) => {
     const audioEl = audioRef.current;
@@ -121,7 +129,6 @@ export function useAudioEngine({
 
   return {
     audioRef,
-    graphRef,
     initAudioGraph,
     loadAudioFile,
     clearAudioFile,

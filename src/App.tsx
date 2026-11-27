@@ -66,7 +66,9 @@ function App() {
   const lyricsCuesRef = useRef<LyricCue[]>(initialDemoLyrics);
 
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   const simRef = useRef({
     hasAudio: false,
@@ -149,7 +151,7 @@ function App() {
     const loop = (timestamp: number) => {
       const sim = simRef.current;
       if (!sim.lastFrameTime) sim.lastFrameTime = timestamp;
-      const dt = (timestamp - sim.lastFrameTime) / 1000;
+      const dt = Math.min(0.1, (timestamp - sim.lastFrameTime) / 1000);
       sim.lastFrameTime = timestamp;
 
       const audioEl = audioRef.current;
@@ -179,14 +181,13 @@ function App() {
       const ctx = canvas?.getContext("2d", { alpha: true });
       if (canvas && ctx) {
         const curSettings = settingsRef.current;
-        const dims = RESOLUTION_DIMENSIONS[curSettings.resolution];
         const currentTimeSec = sim.hasAudio
           ? audioEl?.currentTime || 0
           : sim.demoCurrentTime;
 
         renderOverlayFrame(ctx, {
-          width: dims.width,
-          height: dims.height,
+          width: canvas.width,
+          height: canvas.height,
           settings: curSettings,
           logoImg: logoImgRef.current,
           bgImage: bgImageRef.current,
@@ -229,6 +230,9 @@ function App() {
         }
       } else {
         audioEl.pause();
+        if (settingsRef.current.bgMode === "video" && bgVideoReadyRef.current) {
+          bgVideoRef.current?.pause();
+        }
         sim.isPlaying = false;
         setIsPlaying(false);
       }
@@ -239,15 +243,27 @@ function App() {
       const nextPlaying = !sim.isPlaying;
       sim.isPlaying = nextPlaying;
       setIsPlaying(nextPlaying);
-      if (
-        nextPlaying &&
-        settingsRef.current.bgMode === "video" &&
-        bgVideoReadyRef.current
-      ) {
-        bgVideoRef.current?.play().catch(() => {});
+      if (settingsRef.current.bgMode === "video" && bgVideoReadyRef.current) {
+        if (nextPlaying) {
+          bgVideoRef.current?.play().catch(() => {});
+        } else {
+          bgVideoRef.current?.pause();
+        }
       }
     }
   }, [audioRef, initAudioGraph, showToast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(tag)) return;
+      e.preventDefault();
+      void handleTogglePlayPause();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleTogglePlayPause]);
 
   const handleRestart = useCallback(() => {
     const sim = simRef.current;
@@ -454,15 +470,20 @@ function App() {
       title: curSettings.title,
       hasAudio: simRef.current.hasAudio,
       getAudioTracks: async () => {
-        const graph = await initAudioGraph();
+        const graph = await initAudioGraph({
+          forceMuteMonitor:
+            isMuted || settingsRef.current.muteDuringRecord,
+        });
         return graph ? graph.recordDest.stream.getAudioTracks() : [];
       },
-      onBeforeStart: async () => {
+      onPrepare: async () => {
         const audioEl = audioRef.current;
         if (simRef.current.hasAudio && audioEl) {
-          await initAudioGraph();
+          await initAudioGraph({
+            forceMuteMonitor:
+              isMuted || settingsRef.current.muteDuringRecord,
+          });
           audioEl.currentTime = 0;
-          await audioEl.play();
         } else {
           simRef.current.demoCurrentTime = 0;
         }
@@ -476,6 +497,13 @@ function App() {
           bgVideoRef.current.play().catch(() => {});
         }
 
+        syncPlaybackState();
+      },
+      onStarted: async () => {
+        const audioEl = audioRef.current;
+        if (simRef.current.hasAudio && audioEl) {
+          await audioEl.play();
+        }
         simRef.current.isPlaying = true;
         setIsPlaying(true);
       },
@@ -483,12 +511,26 @@ function App() {
         if (simRef.current.hasAudio && audioRef.current) {
           audioRef.current.pause();
         }
+        if (
+          settingsRef.current.bgMode === "video" &&
+          bgVideoReadyRef.current
+        ) {
+          bgVideoRef.current?.pause();
+        }
         simRef.current.isPlaying = false;
         setIsPlaying(false);
       },
       showToast,
     });
-  }, [audioRef, formats, initAudioGraph, showToast, startRecording]);
+  }, [
+    audioRef,
+    formats,
+    initAudioGraph,
+    isMuted,
+    showToast,
+    startRecording,
+    syncPlaybackState,
+  ]);
 
   const handleStopSave = useCallback(() => {
     stopRecording(false);
@@ -570,6 +612,15 @@ function App() {
           simRef.current.progress = 1;
           setIsPlaying(false);
           setProgress(1);
+          if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
+            setCurrentTime(audioRef.current.duration);
+          }
+          if (
+            settingsRef.current.bgMode === "video" &&
+            bgVideoReadyRef.current
+          ) {
+            bgVideoRef.current?.pause();
+          }
           if (isRecordingRef.current) {
             stopRecording(false);
           }
@@ -582,6 +633,10 @@ function App() {
         playsInline
         crossOrigin="anonymous"
         className="hidden"
+        onError={() => {
+          bgVideoReadyRef.current = false;
+          showToast("No se pudo reproducir el video de fondo.", "error");
+        }}
       />
     </div>
   );
