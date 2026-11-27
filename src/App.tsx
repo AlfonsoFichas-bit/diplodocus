@@ -1,0 +1,531 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./App.css";
+import { Header } from "./components/Header";
+import { PreviewStage } from "./components/PreviewStage";
+import { Sidebar } from "./components/Sidebar";
+import { ToastContainer } from "./components/ui/ToastContainer";
+import { useAudioEngine } from "./hooks/useAudioEngine";
+import { useToast } from "./hooks/useToast";
+import { useVideoExporter } from "./hooks/useVideoExporter";
+import {
+  DEFAULT_SETTINGS,
+  RESOLUTION_DIMENSIONS,
+  type OverlaySettings,
+} from "./types/studio";
+import { renderOverlayFrame } from "./utils/canvasRenderer";
+import { createDefaultLogoImage, loadImageFromFile } from "./utils/defaultLogo";
+import { getSupportedExportFormats } from "./utils/exportFormats";
+
+function App() {
+  const { toasts, showToast } = useToast();
+  const formats = useMemo(() => getSupportedExportFormats(), []);
+
+  const [settings, setSettings] = useState<OverlaySettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    exportMime: formats[0]?.mime ?? "",
+  }));
+
+  // Archivos y medios
+  const [hasAudio, setHasAudio] = useState(false);
+  const [audioFileName, setAudioFileName] = useState(
+    "Subir archivo de audio...",
+  );
+  const [logoFileName, setLogoFileName] = useState("Logo demo (no circular)");
+  const [bgImageName, setBgImageName] = useState(
+    "Subir imagen de fondo (JPG/PNG/WebP)...",
+  );
+  const [bgVideoName, setBgVideoName] = useState(
+    "Subir video de fondo (MP4/WebM)...",
+  );
+
+  // Reproducción
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [demoDuration, setDemoDuration] = useState(30);
+  const [progress, setProgress] = useState(0.35);
+  const [currentTime, setCurrentTime] = useState(30 * 0.35);
+  const [duration, setDuration] = useState(30);
+  const [volume, setVolume] = useState(0.85);
+  const [isMuted, setIsMuted] = useState(false);
+
+  // Refs para el motor de renderizado sin reiniciar el loop rAF
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  const bgVideoUrlRef = useRef<string | null>(null);
+  const bgVideoReadyRef = useRef(false);
+  const logoImgRef = useRef<HTMLImageElement | null>(null);
+  const bgImageRef = useRef<HTMLImageElement | null>(null);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const simRef = useRef({
+    hasAudio: false,
+    isPlaying: false,
+    demoDuration: 30,
+    demoCurrentTime: 30 * 0.35,
+    progress: 0.35,
+    lastFrameTime: 0,
+  });
+
+  const { isRecording, startRecording, stopRecording } = useVideoExporter();
+  const isRecordingRef = useRef(isRecording);
+  isRecordingRef.current = isRecording;
+
+  const { audioRef, initAudioGraph, loadAudioFile, clearAudioFile } =
+    useAudioEngine({
+      volume,
+      isMuted,
+      isRecording,
+      muteDuringRecord: settings.muteDuringRecord,
+    });
+
+  const { width, height } = RESOLUTION_DIMENSIONS[settings.resolution];
+
+  const updateSetting = useCallback(
+    <K extends keyof OverlaySettings>(key: K, value: OverlaySettings[K]) => {
+      setSettings((prev) => ({ ...prev, [key]: value }));
+    },
+    [],
+  );
+
+  // Cargar logo SVG por defecto al iniciar
+  const loadDemoLogo = useCallback(async () => {
+    try {
+      const img = await createDefaultLogoImage();
+      logoImgRef.current = img;
+      setLogoFileName("Logo demo (no circular)");
+    } catch (err) {
+      console.error("Error cargando logo demo:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDemoLogo();
+    return () => {
+      if (bgVideoUrlRef.current) {
+        URL.revokeObjectURL(bgVideoUrlRef.current);
+      }
+    };
+  }, [loadDemoLogo]);
+
+  // Sincronizar UI de reproducción desde los valores actuales
+  const syncPlaybackState = useCallback(() => {
+    const audioEl = audioRef.current;
+    const sim = simRef.current;
+
+    if (sim.hasAudio && audioEl) {
+      const dur = audioEl.duration || 0;
+      const cur = audioEl.currentTime || 0;
+      const ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+      sim.progress = ratio;
+      setDuration(dur);
+      setCurrentTime(cur);
+      setProgress(ratio);
+    } else {
+      const dur = sim.demoDuration;
+      const cur = sim.demoCurrentTime;
+      const ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+      sim.progress = ratio;
+      setDuration(dur);
+      setCurrentTime(cur);
+      setProgress(ratio);
+    }
+  }, [audioRef]);
+
+  // Bucle principal de animación (requestAnimationFrame)
+  useEffect(() => {
+    let rafId = 0;
+
+    const loop = (timestamp: number) => {
+      const sim = simRef.current;
+      if (!sim.lastFrameTime) sim.lastFrameTime = timestamp;
+      const dt = (timestamp - sim.lastFrameTime) / 1000;
+      sim.lastFrameTime = timestamp;
+
+      const audioEl = audioRef.current;
+
+      if (sim.hasAudio) {
+        if (sim.isPlaying && audioEl) {
+          syncPlaybackState();
+        }
+      } else if (sim.isPlaying) {
+        sim.demoCurrentTime += dt;
+        if (sim.demoCurrentTime >= sim.demoDuration) {
+          sim.demoCurrentTime = sim.demoDuration;
+          syncPlaybackState();
+          if (isRecordingRef.current) {
+            sim.isPlaying = false;
+            setIsPlaying(false);
+            stopRecording(false);
+          } else {
+            sim.demoCurrentTime = 0;
+          }
+        } else {
+          syncPlaybackState();
+        }
+      }
+
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d", { alpha: true });
+      if (canvas && ctx) {
+        const curSettings = settingsRef.current;
+        const dims = RESOLUTION_DIMENSIONS[curSettings.resolution];
+        const currentTimeSec = sim.hasAudio
+          ? audioEl?.currentTime || 0
+          : sim.demoCurrentTime;
+
+        renderOverlayFrame(ctx, {
+          width: dims.width,
+          height: dims.height,
+          settings: curSettings,
+          logoImg: logoImgRef.current,
+          bgImage: bgImageRef.current,
+          bgVideoEl: bgVideoRef.current,
+          bgVideoReady: bgVideoReadyRef.current,
+          progress: sim.progress,
+          currentTimeSec,
+        });
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [audioRef, stopRecording, syncPlaybackState]);
+
+  // Controles de reproducción
+  const handleTogglePlayPause = useCallback(async () => {
+    const sim = simRef.current;
+    const audioEl = audioRef.current;
+
+    if (sim.hasAudio && audioEl) {
+      await initAudioGraph();
+      if (audioEl.paused) {
+        try {
+          await audioEl.play();
+          sim.isPlaying = true;
+          setIsPlaying(true);
+          if (
+            settingsRef.current.bgMode === "video" &&
+            bgVideoReadyRef.current
+          ) {
+            bgVideoRef.current?.play().catch(() => {});
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          showToast("No se pudo reproducir el audio: " + msg, "error");
+        }
+      } else {
+        audioEl.pause();
+        sim.isPlaying = false;
+        setIsPlaying(false);
+      }
+    } else {
+      if (!sim.isPlaying && sim.demoCurrentTime >= sim.demoDuration) {
+        sim.demoCurrentTime = 0;
+      }
+      const nextPlaying = !sim.isPlaying;
+      sim.isPlaying = nextPlaying;
+      setIsPlaying(nextPlaying);
+      if (
+        nextPlaying &&
+        settingsRef.current.bgMode === "video" &&
+        bgVideoReadyRef.current
+      ) {
+        bgVideoRef.current?.play().catch(() => {});
+      }
+    }
+  }, [audioRef, initAudioGraph, showToast]);
+
+  const handleRestart = useCallback(() => {
+    const sim = simRef.current;
+    const audioEl = audioRef.current;
+    if (sim.hasAudio && audioEl) {
+      audioEl.currentTime = 0;
+    } else {
+      sim.demoCurrentTime = 0;
+    }
+    syncPlaybackState();
+  }, [audioRef, syncPlaybackState]);
+
+  const handleScrub = useCallback(
+    (ratio: number) => {
+      const sim = simRef.current;
+      const audioEl = audioRef.current;
+      sim.progress = ratio;
+      if (sim.hasAudio && audioEl && audioEl.duration) {
+        audioEl.currentTime = ratio * audioEl.duration;
+      } else {
+        sim.demoCurrentTime = ratio * sim.demoDuration;
+      }
+      syncPlaybackState();
+    },
+    [audioRef, syncPlaybackState],
+  );
+
+  const handleDemoDurationChange = useCallback(
+    (seconds: number) => {
+      simRef.current.demoDuration = seconds;
+      simRef.current.demoCurrentTime = Math.min(
+        simRef.current.demoCurrentTime,
+        seconds,
+      );
+      setDemoDuration(seconds);
+      syncPlaybackState();
+    },
+    [syncPlaybackState],
+  );
+
+  const handleVolumeChange = useCallback((nextVolume: number) => {
+    setVolume(nextVolume);
+    setIsMuted(nextVolume === 0);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((prev) => !prev);
+  }, []);
+
+  // Archivos
+  const handleAudioSelect = useCallback(
+    (file: File) => {
+      loadAudioFile(file);
+      simRef.current.hasAudio = true;
+      simRef.current.isPlaying = false;
+      setHasAudio(true);
+      setIsPlaying(false);
+      setAudioFileName(file.name);
+
+      const cleanName = file.name.replace(/\.[^/.]+$/, "");
+      if (cleanName.includes(" - ")) {
+        const parts = cleanName.split(" - ");
+        const artist = parts[0].trim();
+        const title = parts.slice(1).join(" - ").trim();
+        setSettings((prev) => ({ ...prev, artist, title }));
+      }
+
+      showToast("Canción cargada correctamente.", "success");
+    },
+    [loadAudioFile, showToast],
+  );
+
+  const handleClearAudio = useCallback(() => {
+    clearAudioFile();
+    simRef.current.hasAudio = false;
+    simRef.current.isPlaying = false;
+    simRef.current.demoCurrentTime = simRef.current.demoDuration * 0.35;
+    setHasAudio(false);
+    setIsPlaying(false);
+    setAudioFileName("Subir archivo de audio...");
+    syncPlaybackState();
+  }, [clearAudioFile, syncPlaybackState]);
+
+  const handleLogoSelect = useCallback(
+    async (file: File) => {
+      try {
+        const img = await loadImageFromFile(file);
+        logoImgRef.current = img;
+        setLogoFileName(file.name);
+        showToast("Logo cargado y centrado automáticamente.", "success");
+      } catch {
+        showToast("No se pudo cargar la imagen del logo.", "error");
+      }
+    },
+    [showToast],
+  );
+
+  const handleResetLogo = useCallback(async () => {
+    await loadDemoLogo();
+    showToast("Logo de ejemplo restaurado.", "info");
+  }, [loadDemoLogo, showToast]);
+
+  const handleBgImageSelect = useCallback(
+    async (file: File) => {
+      try {
+        const img = await loadImageFromFile(file);
+        bgImageRef.current = img;
+        setBgImageName(file.name);
+        showToast("Imagen de fondo cargada.", "success");
+      } catch {
+        showToast("No se pudo cargar la imagen de fondo.", "error");
+      }
+    },
+    [showToast],
+  );
+
+  const handleBgVideoSelect = useCallback(
+    (file: File) => {
+      const videoEl = bgVideoRef.current;
+      if (!videoEl) return;
+
+      if (bgVideoUrlRef.current) {
+        URL.revokeObjectURL(bgVideoUrlRef.current);
+      }
+      const url = URL.createObjectURL(file);
+      bgVideoUrlRef.current = url;
+      bgVideoReadyRef.current = false;
+      videoEl.src = url;
+      videoEl.onloadeddata = () => {
+        bgVideoReadyRef.current = true;
+        setBgVideoName(file.name);
+        videoEl.play().catch(() => {});
+        showToast("Video de fondo cargado en bucle.", "success");
+      };
+    },
+    [showToast],
+  );
+
+  // Reproducir video de fondo al cambiar a modo 'video'
+  useEffect(() => {
+    if (settings.bgMode === "video" && bgVideoReadyRef.current) {
+      bgVideoRef.current?.play().catch(() => {});
+    }
+  }, [settings.bgMode]);
+
+  // Exportación
+  const handleStartExport = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const curSettings = settingsRef.current;
+    const dims = RESOLUTION_DIMENSIONS[curSettings.resolution];
+
+    void startRecording({
+      canvas,
+      width: dims.width,
+      height: dims.height,
+      fps: curSettings.fps,
+      bitrate: curSettings.bitrate,
+      mimeType: curSettings.exportMime,
+      formats,
+      title: curSettings.title,
+      hasAudio: simRef.current.hasAudio,
+      getAudioTracks: async () => {
+        const graph = await initAudioGraph();
+        return graph ? graph.recordDest.stream.getAudioTracks() : [];
+      },
+      onBeforeStart: async () => {
+        const audioEl = audioRef.current;
+        if (simRef.current.hasAudio && audioEl) {
+          await initAudioGraph();
+          audioEl.currentTime = 0;
+          await audioEl.play();
+        } else {
+          simRef.current.demoCurrentTime = 0;
+        }
+
+        if (
+          settingsRef.current.bgMode === "video" &&
+          bgVideoReadyRef.current &&
+          bgVideoRef.current
+        ) {
+          bgVideoRef.current.currentTime = 0;
+          bgVideoRef.current.play().catch(() => {});
+        }
+
+        simRef.current.isPlaying = true;
+        setIsPlaying(true);
+      },
+      onAfterStop: () => {
+        if (simRef.current.hasAudio && audioRef.current) {
+          audioRef.current.pause();
+        }
+        simRef.current.isPlaying = false;
+        setIsPlaying(false);
+      },
+      showToast,
+    });
+  }, [audioRef, formats, initAudioGraph, showToast, startRecording]);
+
+  const handleStopSave = useCallback(() => {
+    stopRecording(false);
+  }, [stopRecording]);
+
+  const handleCancelRecord = useCallback(() => {
+    stopRecording(true);
+  }, [stopRecording]);
+
+  return (
+    <div className="min-h-screen flex flex-col lg:h-screen lg:overflow-hidden bg-studio-bg text-slate-100 select-none">
+      <Header
+        width={width}
+        height={height}
+        fps={settings.fps}
+        isRecording={isRecording}
+        onExportClick={handleStartExport}
+      />
+
+      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
+        <Sidebar
+          settings={settings}
+          formats={formats}
+          hasAudio={hasAudio}
+          audioFileName={audioFileName}
+          logoFileName={logoFileName}
+          bgImageName={bgImageName}
+          bgVideoName={bgVideoName}
+          isRecording={isRecording}
+          progress={progress}
+          onUpdateSetting={updateSetting}
+          onAudioSelect={handleAudioSelect}
+          onClearAudio={handleClearAudio}
+          onLogoSelect={handleLogoSelect}
+          onResetLogo={handleResetLogo}
+          onBgImageSelect={handleBgImageSelect}
+          onBgVideoSelect={handleBgVideoSelect}
+          onStartExport={handleStartExport}
+          onStopSave={handleStopSave}
+          onCancelRecord={handleCancelRecord}
+        />
+
+        <PreviewStage
+          canvasRef={canvasRef}
+          width={width}
+          height={height}
+          isRecording={isRecording}
+          currentTime={currentTime}
+          duration={duration}
+          hasAudio={hasAudio}
+          audioFileName={audioFileName}
+          isPlaying={isPlaying}
+          progress={progress}
+          demoDuration={demoDuration}
+          volume={volume}
+          isMuted={isMuted}
+          onTogglePlayPause={handleTogglePlayPause}
+          onRestart={handleRestart}
+          onScrub={handleScrub}
+          onDemoDurationChange={handleDemoDurationChange}
+          onVolumeChange={handleVolumeChange}
+          onToggleMute={handleToggleMute}
+        />
+      </div>
+
+      <ToastContainer toasts={toasts} />
+
+      <audio
+        ref={audioRef}
+        crossOrigin="anonymous"
+        onLoadedMetadata={syncPlaybackState}
+        onEnded={() => {
+          simRef.current.isPlaying = false;
+          simRef.current.progress = 1;
+          setIsPlaying(false);
+          setProgress(1);
+          if (isRecordingRef.current) {
+            stopRecording(false);
+          }
+        }}
+      />
+      <video
+        ref={bgVideoRef}
+        muted
+        loop
+        playsInline
+        crossOrigin="anonymous"
+        className="hidden"
+      />
+    </div>
+  );
+}
+
+export default App;

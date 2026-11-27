@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --color-studio-bg: #0a0c10;
+  --color-studio-panel: #12151e;
+  --color-studio-card: #181c28;
+  --color-studio-border: #262c3f;
+  --color-studio-accent: #6366f1;
+  --color-studio-accentHover: #4f46e5;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #0a0c10;
+  color: #f1f5f9;
+  overflow-x: hidden;
+}
+
+/* Cuadrícula de ajedrez para previsualizar fondo transparente */
+.checkerboard-bg {
+  background-color: #1a1d26;
+  background-image:
+    linear-gradient(45deg, #252a38 25%, transparent 25%),
+    linear-gradient(-45deg, #252a38 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #252a38 75%),
+    linear-gradient(-45deg, transparent 75%, #252a38 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+}
+
+/* Scrollbar del panel lateral */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0f1219;
+}
+::-webkit-scrollbar-thumb {
+  background: #2c3347;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f4863;
+}
+
+/* Sliders estilizados */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #262c3f;
+  height: 6px;
+  border-radius: 9999px;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: #6366f1;
+  cursor: pointer;
+  border: 2px solid #e0e7ff;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #818cf8;
+}
+
+/* Acordeones limpios */
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details[open] summary .chevron-icon {
+  transform: rotate(180deg);
+}
+
+/* Color picker estilizado */
+input[type="color"] {
+  -webkit-appearance: none;
+  border: 1px solid #333b52;
+  border-radius: 8px;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type="color"]::-webkit-color-swatch {
+  border: none;
+}

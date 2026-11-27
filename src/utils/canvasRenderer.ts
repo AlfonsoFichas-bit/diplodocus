@@ -1,0 +1,245 @@
+import type { OverlaySettings } from "../types/studio";
+
+export interface RenderFrameParams {
+  width: number;
+  height: number;
+  settings: OverlaySettings;
+  logoImg: HTMLImageElement | null;
+  bgImage: HTMLImageElement | null;
+  bgVideoEl: HTMLVideoElement | null;
+  bgVideoReady: boolean;
+  progress: number;
+  currentTimeSec: number;
+}
+
+/**
+ * Dibuja una imagen o video cubriendo todo el lienzo (object-fit: cover),
+ * aplicando desenfoque y oscurecimiento configurados.
+ */
+function drawCoverMedia(
+  ctx: CanvasRenderingContext2D,
+  media: CanvasImageSource,
+  mediaW: number,
+  mediaH: number,
+  width: number,
+  height: number,
+  bgBlur: number,
+  bgDarken: number,
+): void {
+  if (!mediaW || !mediaH) return;
+
+  const canvasRatio = width / height;
+  const mediaRatio = mediaW / mediaH;
+  let drawW: number;
+  let drawH: number;
+  let offsetX: number;
+  let offsetY: number;
+
+  if (mediaRatio > canvasRatio) {
+    drawH = height;
+    drawW = mediaW * (height / mediaH);
+    offsetX = (width - drawW) / 2;
+    offsetY = 0;
+  } else {
+    drawW = width;
+    drawH = mediaH * (width / mediaW);
+    offsetX = 0;
+    offsetY = (height - drawH) / 2;
+  }
+
+  ctx.save();
+  if (bgBlur > 0) {
+    const blurScaled = bgBlur * (width / 1920);
+    ctx.filter = `blur(${blurScaled}px)`;
+    const pad = blurScaled * 2.2;
+    ctx.drawImage(media, offsetX - pad, offsetY - pad, drawW + pad * 2, drawH + pad * 2);
+  } else {
+    ctx.drawImage(media, offsetX, offsetY, drawW, drawH);
+  }
+  ctx.restore();
+
+  if (bgDarken > 0) {
+    ctx.fillStyle = `rgba(0, 0, 0, ${bgDarken})`;
+    ctx.fillRect(0, 0, width, height);
+  }
+}
+
+/**
+ * Motor puro de renderizado 2D del overlay musical (base de referencia 1920x1080).
+ */
+export function renderOverlayFrame(
+  ctx: CanvasRenderingContext2D,
+  params: RenderFrameParams,
+): void {
+  const {
+    width,
+    height,
+    settings,
+    logoImg,
+    bgImage,
+    bgVideoEl,
+    bgVideoReady,
+    progress,
+    currentTimeSec,
+  } = params;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // --- A. FONDO ---
+  if (settings.bgMode === "color") {
+    ctx.fillStyle = settings.bgColor;
+    ctx.fillRect(0, 0, width, height);
+  } else if (settings.bgMode === "image") {
+    if (bgImage && bgImage.naturalWidth > 0) {
+      drawCoverMedia(
+        ctx,
+        bgImage,
+        bgImage.naturalWidth,
+        bgImage.naturalHeight,
+        width,
+        height,
+        settings.bgBlur,
+        settings.bgDarken,
+      );
+    } else {
+      ctx.fillStyle = "#12141a";
+      ctx.fillRect(0, 0, width, height);
+    }
+  } else if (settings.bgMode === "video") {
+    if (bgVideoReady && bgVideoEl && bgVideoEl.readyState >= 2) {
+      drawCoverMedia(
+        ctx,
+        bgVideoEl,
+        bgVideoEl.videoWidth,
+        bgVideoEl.videoHeight,
+        width,
+        height,
+        settings.bgBlur,
+        settings.bgDarken,
+      );
+    } else {
+      ctx.fillStyle = "#12141a";
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+
+  // --- B. ESCALA PROPORCIONAL 1:1 (BASE 1920x1080) ---
+  const resScale = width / 1920;
+  const totalScale = resScale * settings.overlayScale;
+
+  const r = settings.ringRadius * totalScale;
+  const lineW = settings.ringWidth * totalScale;
+  const cx = settings.marginX * resScale + r + lineW / 2;
+  const cy = settings.marginY * resScale + r + lineW / 2;
+
+  // --- C. FONDO CIRCULAR OPCIONAL DETRÁS DEL LOGO ---
+  if (settings.logoCircleBg) {
+    ctx.save();
+    ctx.globalAlpha = settings.logoCircleOpacity;
+    ctx.beginPath();
+    const innerBgRadius = Math.max(4, r * settings.logoCircleRadiusScale);
+    ctx.arc(cx, cy, innerBgRadius, 0, Math.PI * 2);
+    ctx.fillStyle = settings.logoCircleColor;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // --- D. LOGO CENTRAL ADAPTABLE ---
+  if (logoImg && logoImg.naturalWidth > 0) {
+    const maxBox = r * 2 * settings.logoScale;
+    const imgW = logoImg.naturalWidth;
+    const imgH = logoImg.naturalHeight;
+    const fitScale = Math.min(maxBox / imgW, maxBox / imgH);
+    const drawW = imgW * fitScale;
+    const drawH = imgH * fitScale;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    if (settings.textShadow && !settings.logoCircleBg) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+      ctx.shadowBlur = 10 * totalScale;
+      ctx.shadowOffsetY = 2 * totalScale;
+    }
+    ctx.drawImage(logoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+    ctx.restore();
+  }
+
+  // --- E. ANILLO GUÍA TENUE OPCIONAL (TRACK) ---
+  if (settings.trackOpacity > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = settings.ringColor;
+    ctx.globalAlpha = settings.trackOpacity;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- F. ANILLO DE PROGRESO CIRCULAR CON ROTACIÓN CONTINUA ---
+  const clampedProgress = Math.max(0, Math.min(1, progress));
+  if (clampedProgress > 0.0005) {
+    const baseAngleRad = (settings.ringStartAngle * Math.PI) / 180;
+    const orbitRad = settings.ringRotateEnabled
+      ? (currentTimeSec * settings.ringRotateSpeed * settings.ringRotateDir * Math.PI) / 180
+      : 0;
+
+    const startAngle = baseAngleRad + orbitRad;
+    const endAngle = startAngle + clampedProgress * Math.PI * 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startAngle, endAngle, false);
+    ctx.strokeStyle = settings.ringColor;
+    ctx.lineWidth = lineW;
+    ctx.lineCap = settings.ringCap;
+    if (settings.ringShadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.48)";
+      ctx.shadowBlur = 8 * totalScale;
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- G. DATOS DE LA CANCIÓN A LA DERECHA DEL ANILLO ---
+  const textX = cx + r + lineW / 2 + settings.textGap * totalScale;
+  const titlePx = settings.titleSize * totalScale;
+  const artistPx = settings.artistSize * totalScale;
+  const lineSpacing = 8 * totalScale;
+
+  ctx.save();
+  ctx.fillStyle = settings.textColor;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+
+  if (settings.textShadow) {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+    ctx.shadowBlur = 12 * totalScale;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 2 * totalScale;
+  }
+
+  const hasTitle = settings.title.trim().length > 0;
+  const hasArtist = settings.artist.trim().length > 0;
+
+  if (hasTitle && hasArtist) {
+    const totalTextHeight = titlePx + artistPx + lineSpacing;
+    const titleY = cy - totalTextHeight / 2 + titlePx / 2;
+    const artistY = cy + totalTextHeight / 2 - artistPx / 2;
+
+    ctx.font = `700 ${titlePx}px "${settings.fontFamily}", sans-serif`;
+    ctx.fillText(settings.title, textX, titleY);
+
+    ctx.font = `400 ${artistPx}px "${settings.fontFamily}", sans-serif`;
+    ctx.globalAlpha = 0.92;
+    ctx.fillText(settings.artist, textX, artistY);
+  } else if (hasTitle) {
+    ctx.font = `700 ${titlePx}px "${settings.fontFamily}", sans-serif`;
+    ctx.fillText(settings.title, textX, cy);
+  } else if (hasArtist) {
+    ctx.font = `400 ${artistPx}px "${settings.fontFamily}", sans-serif`;
+    ctx.fillText(settings.artist, textX, cy);
+  }
+  ctx.restore();
+}

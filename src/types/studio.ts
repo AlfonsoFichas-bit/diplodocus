@@ -1,0 +1,119 @@
+export type BgMode = "color" | "image" | "video" | "transparent";
+export type RingCap = "round" | "butt";
+export type RingRotateDir = 1 | -1;
+export type ResolutionOption = 720 | 1080 | 2160;
+export type FpsOption = 30 | 60;
+export type ToastType = "info" | "success" | "error" | "warning";
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  type: ToastType;
+}
+
+export interface ExportFormatOption {
+  label: string;
+  mime: string;
+  ext: string;
+}
+
+export interface OverlaySettings {
+  // Resolución y FPS de salida
+  resolution: ResolutionOption;
+  fps: FpsOption;
+  bitrate: number;
+  exportMime: string;
+  muteDuringRecord: boolean;
+
+  // Posición y escala general (normalizadas a 1920x1080)
+  marginX: number;
+  marginY: number;
+  overlayScale: number;
+
+  // Logo
+  logoScale: number;
+  logoCircleBg: boolean;
+  logoCircleColor: string;
+  logoCircleOpacity: number;
+  logoCircleRadiusScale: number;
+
+  // Anillo de progreso y rotación orbital
+  ringRotateEnabled: boolean;
+  ringRotateSpeed: number;
+  ringRotateDir: RingRotateDir;
+  ringStartAngle: number;
+  ringRadius: number;
+  ringWidth: number;
+  ringColor: string;
+  ringCap: RingCap;
+  trackOpacity: number;
+  ringShadow: boolean;
+
+  // Metadatos / Texto
+  title: string;
+  artist: string;
+  fontFamily: string;
+  textColor: string;
+  titleSize: number;
+  artistSize: number;
+  textGap: number;
+  textShadow: boolean;
+
+  // Fondo
+  bgMode: BgMode;
+  bgColor: string;
+  bgDarken: number;
+  bgBlur: number;
+}
+
+export const RESOLUTION_DIMENSIONS: Record<
+  ResolutionOption,
+  { width: number; height: number }
+> = {
+  720: { width: 1280, height: 720 },
+  1080: { width: 1920, height: 1080 },
+  2160: { width: 3840, height: 2160 },
+};
+
+export const DEFAULT_SETTINGS: OverlaySettings = {
+  resolution: 1080,
+  fps: 60,
+  bitrate: 16000000,
+  exportMime: "",
+  muteDuringRecord: false,
+
+  marginX: 48,
+  marginY: 42,
+  overlayScale: 1.0,
+
+  logoScale: 0.68,
+  logoCircleBg: false,
+  logoCircleColor: "#ffffff",
+  logoCircleOpacity: 1.0,
+  logoCircleRadiusScale: 0.88,
+
+  ringRotateEnabled: true,
+  ringRotateSpeed: 18,
+  ringRotateDir: 1,
+  ringStartAngle: -90,
+  ringRadius: 88,
+  ringWidth: 4.5,
+  ringColor: "#ffffff",
+  ringCap: "round",
+  trackOpacity: 0.0,
+  ringShadow: true,
+
+  title: "Dirty Pleasures (feat. Jake Shears)",
+  artist: "Purple Disco Machine & Lorenz Rhode",
+  fontFamily: "Montserrat",
+  textColor: "#ffffff",
+  titleSize: 40,
+  artistSize: 30,
+  textGap: 28,
+  textShadow: true,
+
+  bgMode: "color",
+  bgColor: "#12141a",
+  bgDarken: 0.25,
+  bgBlur: 0,
+};
