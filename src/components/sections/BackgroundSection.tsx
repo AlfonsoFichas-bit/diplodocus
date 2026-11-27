@@ -62,7 +62,7 @@ export function BackgroundSection({
 }: BackgroundSectionProps) {
   return (
     <AccordionSection
-      title="4. Fondo del Video"
+      title="5. Fondo del Video"
       iconBgClass="bg-amber-500/15 text-amber-400"
       icon={
         <svg

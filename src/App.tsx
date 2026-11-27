@@ -10,11 +10,13 @@ import { useVideoExporter } from "./hooks/useVideoExporter";
 import {
   DEFAULT_SETTINGS,
   RESOLUTION_DIMENSIONS,
+  type LyricCue,
   type OverlaySettings,
 } from "./types/studio";
 import { renderOverlayFrame } from "./utils/canvasRenderer";
 import { createDefaultLogoImage, loadImageFromFile } from "./utils/defaultLogo";
 import { getSupportedExportFormats } from "./utils/exportFormats";
+import { getDemoLyrics, parseSRT } from "./utils/srtParser";
 
 function App() {
   const { toasts, showToast } = useToast();
@@ -38,6 +40,13 @@ function App() {
     "Subir video de fondo (MP4/WebM)...",
   );
 
+  // Letras (.SRT / .VTT)
+  const initialDemoLyrics = useMemo(() => getDemoLyrics(), []);
+  const [srtFileName, setSrtFileName] = useState("Subir archivo .srt...");
+  const [srtCountBadge, setSrtCountBadge] = useState(
+    `Demo (${initialDemoLyrics.length} frases)`,
+  );
+
   // Reproducción
   const [isPlaying, setIsPlaying] = useState(false);
   const [demoDuration, setDemoDuration] = useState(30);
@@ -54,6 +63,7 @@ function App() {
   const bgVideoReadyRef = useRef(false);
   const logoImgRef = useRef<HTMLImageElement | null>(null);
   const bgImageRef = useRef<HTMLImageElement | null>(null);
+  const lyricsCuesRef = useRef<LyricCue[]>(initialDemoLyrics);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -182,6 +192,7 @@ function App() {
           bgImage: bgImageRef.current,
           bgVideoEl: bgVideoRef.current,
           bgVideoReady: bgVideoReadyRef.current,
+          lyricsCues: lyricsCuesRef.current,
           progress: sim.progress,
           currentTimeSec,
         });
@@ -339,6 +350,49 @@ function App() {
     showToast("Logo de ejemplo restaurado.", "info");
   }, [loadDemoLogo, showToast]);
 
+  const handleSrtSelect = useCallback(
+    async (file: File) => {
+      try {
+        const rawText = await file.text();
+        const parsed = parseSRT(rawText);
+        if (parsed.length === 0) {
+          showToast(
+            "No se encontraron tiempos válidos en el archivo .SRT.",
+            "error",
+          );
+          return;
+        }
+        lyricsCuesRef.current = parsed;
+        setSettings((prev) => ({ ...prev, lyricsEnabled: true }));
+        setSrtFileName(file.name);
+        setSrtCountBadge(`${parsed.length} frases`);
+        showToast(
+          `Letras cargadas: ${parsed.length} frases sincronizadas.`,
+          "success",
+        );
+      } catch {
+        showToast("Error al leer el archivo .SRT.", "error");
+      }
+    },
+    [showToast],
+  );
+
+  const handleLoadDemoLyrics = useCallback(() => {
+    const demo = getDemoLyrics();
+    lyricsCuesRef.current = demo;
+    setSettings((prev) => ({ ...prev, lyricsEnabled: true }));
+    setSrtFileName("Subir archivo .srt...");
+    setSrtCountBadge(`Demo (${demo.length} frases)`);
+    showToast("Letras de ejemplo cargadas.", "info");
+  }, [showToast]);
+
+  const handleClearLyrics = useCallback(() => {
+    lyricsCuesRef.current = [];
+    setSrtFileName("Subir archivo .srt...");
+    setSrtCountBadge("Sin letras");
+    showToast("Letras eliminadas del proyecto.", "info");
+  }, [showToast]);
+
   const handleBgImageSelect = useCallback(
     async (file: File) => {
       try {
@@ -461,6 +515,8 @@ function App() {
           hasAudio={hasAudio}
           audioFileName={audioFileName}
           logoFileName={logoFileName}
+          srtFileName={srtFileName}
+          srtCountBadge={srtCountBadge}
           bgImageName={bgImageName}
           bgVideoName={bgVideoName}
           isRecording={isRecording}
@@ -470,6 +526,9 @@ function App() {
           onClearAudio={handleClearAudio}
           onLogoSelect={handleLogoSelect}
           onResetLogo={handleResetLogo}
+          onSrtSelect={handleSrtSelect}
+          onLoadDemoLyrics={handleLoadDemoLyrics}
+          onClearLyrics={handleClearLyrics}
           onBgImageSelect={handleBgImageSelect}
           onBgVideoSelect={handleBgVideoSelect}
           onStartExport={handleStartExport}

@@ -2,6 +2,7 @@ import type { ExportFormatOption, OverlaySettings } from "../types/studio";
 import { BackgroundSection } from "./sections/BackgroundSection";
 import { ExportSection } from "./sections/ExportSection";
 import { FilesSection } from "./sections/FilesSection";
+import { LyricsSection } from "./sections/LyricsSection";
 import { RingLogoSection } from "./sections/RingLogoSection";
 import { SongTextSection } from "./sections/SongTextSection";
 
@@ -11,6 +12,8 @@ interface SidebarProps {
   hasAudio: boolean;
   audioFileName: string;
   logoFileName: string;
+  srtFileName: string;
+  srtCountBadge: string;
   bgImageName: string;
   bgVideoName: string;
   isRecording: boolean;
@@ -23,6 +26,9 @@ interface SidebarProps {
   onClearAudio: () => void;
   onLogoSelect: (file: File) => void;
   onResetLogo: () => void;
+  onSrtSelect: (file: File) => void;
+  onLoadDemoLyrics: () => void;
+  onClearLyrics: () => void;
   onBgImageSelect: (file: File) => void;
   onBgVideoSelect: (file: File) => void;
   onStartExport: () => void;
@@ -36,6 +42,8 @@ export function Sidebar({
   hasAudio,
   audioFileName,
   logoFileName,
+  srtFileName,
+  srtCountBadge,
   bgImageName,
   bgVideoName,
   isRecording,
@@ -45,6 +53,9 @@ export function Sidebar({
   onClearAudio,
   onLogoSelect,
   onResetLogo,
+  onSrtSelect,
+  onLoadDemoLyrics,
+  onClearLyrics,
   onBgImageSelect,
   onBgVideoSelect,
   onStartExport,
@@ -66,6 +77,16 @@ export function Sidebar({
       <RingLogoSection settings={settings} onUpdate={onUpdateSetting} />
 
       <SongTextSection settings={settings} onUpdate={onUpdateSetting} />
+
+      <LyricsSection
+        settings={settings}
+        srtFileName={srtFileName}
+        srtCountBadge={srtCountBadge}
+        onUpdate={onUpdateSetting}
+        onSrtSelect={onSrtSelect}
+        onLoadDemo={onLoadDemoLyrics}
+        onClearLyrics={onClearLyrics}
+      />
 
       <BackgroundSection
         settings={settings}

@@ -34,7 +34,7 @@ export function ExportSection({
 
   return (
     <AccordionSection
-      title="5. Exportación (1080p / 4K)"
+      title="6. Exportación (1080p / 4K)"
       defaultOpen
       iconBgClass="bg-rose-500/15 text-rose-400"
       icon={

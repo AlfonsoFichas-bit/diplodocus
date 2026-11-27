@@ -1,4 +1,4 @@
-import type { OverlaySettings } from "../types/studio";
+import type { LyricCue, OverlaySettings } from "../types/studio";
 
 export interface RenderFrameParams {
   width: number;
@@ -8,6 +8,7 @@ export interface RenderFrameParams {
   bgImage: HTMLImageElement | null;
   bgVideoEl: HTMLVideoElement | null;
   bgVideoReady: boolean;
+  lyricsCues: LyricCue[];
   progress: number;
   currentTimeSec: number;
 }
@@ -79,6 +80,7 @@ export function renderOverlayFrame(
     bgImage,
     bgVideoEl,
     bgVideoReady,
+    lyricsCues,
     progress,
     currentTimeSec,
   } = params;
@@ -241,5 +243,136 @@ export function renderOverlayFrame(
     ctx.font = `400 ${artistPx}px "${settings.fontFamily}", sans-serif`;
     ctx.fillText(settings.artist, textX, cy);
   }
+  ctx.restore();
+
+  // --- H. LETRAS SINCRONIZADAS (.SRT / .VTT) ---
+  if (settings.lyricsEnabled && lyricsCues.length > 0) {
+    renderLyrics(
+      ctx,
+      width,
+      height,
+      resScale,
+      settings,
+      lyricsCues,
+      currentTimeSec,
+    );
+  }
+}
+
+const BOLD_LYRIC_FONTS = new Set(["Montserrat", "Oswald", "Inter"]);
+
+/**
+ * Renderiza el subtítulo activo sincronizado con animación, ajuste de línea y estilo.
+ */
+function renderLyrics(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  resScale: number,
+  settings: OverlaySettings,
+  lyricsCues: LyricCue[],
+  currentTimeSec: number,
+): void {
+  const lyricTime = currentTimeSec + settings.lyricsOffset;
+  const activeCue = lyricsCues.find(
+    (c) => lyricTime >= c.start && lyricTime <= c.end,
+  );
+  if (!activeCue) return;
+
+  const cueDur = Math.max(0.05, activeCue.end - activeCue.start);
+  const fadeDur =
+    settings.lyricsAnim === "none"
+      ? 0
+      : Math.min(settings.lyricsFadeDur, cueDur / 2);
+
+  let alpha = 1;
+  let animProgressIn = 1;
+  let animProgressOut = 1;
+
+  if (fadeDur > 0) {
+    const elapsed = lyricTime - activeCue.start;
+    const remaining = activeCue.end - lyricTime;
+    if (elapsed < fadeDur) {
+      animProgressIn = Math.max(0, Math.min(1, elapsed / fadeDur));
+      alpha = animProgressIn;
+    } else if (remaining < fadeDur) {
+      animProgressOut = Math.max(0, Math.min(1, remaining / fadeDur));
+      alpha = animProgressOut;
+    }
+  }
+
+  if (alpha <= 0.005) return;
+
+  const fontSizePx = settings.lyricsSize * resScale;
+  const maxWidth = width * 0.86;
+  const fontWeight = BOLD_LYRIC_FONTS.has(settings.lyricsFont) ? "800" : "400";
+
+  ctx.save();
+  ctx.font = `${fontWeight} ${fontSizePx}px "${settings.lyricsFont}", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.globalAlpha = alpha;
+
+  const wrappedLines: string[] = [];
+  for (const rawLine of activeCue.lines) {
+    const displayLine = settings.lyricsUppercase
+      ? rawLine.toUpperCase()
+      : rawLine;
+    if (ctx.measureText(displayLine).width <= maxWidth) {
+      wrappedLines.push(displayLine);
+    } else {
+      const words = displayLine.split(/\s+/);
+      let currentLine = "";
+      for (const word of words) {
+        const testLine = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+          wrappedLines.push(currentLine);
+          currentLine = word;
+        } else {
+          currentLine = testLine;
+        }
+      }
+      if (currentLine) wrappedLines.push(currentLine);
+    }
+  }
+
+  const centerX = width / 2;
+  const centerY = height * settings.lyricsPosY;
+  const lineHeight = fontSizePx * 1.24;
+
+  let translateY = 0;
+  let scaleFactor = 1;
+  if (settings.lyricsAnim === "fade-zoom") {
+    scaleFactor =
+      0.92 + 0.08 * animProgressIn - 0.04 * (1 - animProgressOut);
+  } else if (settings.lyricsAnim === "fade-slide") {
+    translateY =
+      (1 - animProgressIn) * 26 * resScale -
+      (1 - animProgressOut) * 18 * resScale;
+  }
+
+  ctx.translate(centerX, centerY + translateY);
+  if (scaleFactor !== 1) ctx.scale(scaleFactor, scaleFactor);
+
+  if (settings.lyricsShadow) {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.78)";
+    ctx.shadowBlur = 18 * resScale;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 4 * resScale;
+  }
+
+  const totalH = (wrappedLines.length - 1) * lineHeight;
+  wrappedLines.forEach((line, idx) => {
+    const y = -totalH / 2 + idx * lineHeight;
+    if (settings.lyricsStroke) {
+      ctx.lineWidth = Math.max(2, fontSizePx * 0.08);
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+      ctx.lineJoin = "round";
+      ctx.strokeText(line, 0, y);
+    }
+    ctx.fillStyle = settings.lyricsColor;
+    ctx.fillText(line, 0, y);
+  });
+
   ctx.restore();
 }

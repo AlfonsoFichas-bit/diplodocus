@@ -4,6 +4,13 @@ export type RingRotateDir = 1 | -1;
 export type ResolutionOption = 720 | 1080 | 2160;
 export type FpsOption = 30 | 60;
 export type ToastType = "info" | "success" | "error" | "warning";
+export type LyricsAnim = "fade" | "fade-zoom" | "fade-slide" | "none";
+
+export interface LyricCue {
+  start: number;
+  end: number;
+  lines: string[];
+}
 
 export interface ToastItem {
   id: string;
@@ -64,6 +71,19 @@ export interface OverlaySettings {
   bgColor: string;
   bgDarken: number;
   bgBlur: number;
+
+  // Letras sincronizadas (.SRT / .VTT)
+  lyricsEnabled: boolean;
+  lyricsFont: string;
+  lyricsColor: string;
+  lyricsSize: number;
+  lyricsPosY: number;
+  lyricsAnim: LyricsAnim;
+  lyricsFadeDur: number;
+  lyricsOffset: number;
+  lyricsUppercase: boolean;
+  lyricsShadow: boolean;
+  lyricsStroke: boolean;
 }
 
 export const RESOLUTION_DIMENSIONS: Record<
@@ -116,4 +136,16 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   bgColor: "#12141a",
   bgDarken: 0.25,
   bgBlur: 0,
+
+  lyricsEnabled: true,
+  lyricsFont: "Permanent Marker",
+  lyricsColor: "#ffffff",
+  lyricsSize: 76,
+  lyricsPosY: 0.54,
+  lyricsAnim: "fade",
+  lyricsFadeDur: 0.25,
+  lyricsOffset: 0.0,
+  lyricsUppercase: true,
+  lyricsShadow: true,
+  lyricsStroke: false,
 };
