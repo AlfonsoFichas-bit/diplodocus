@@ -46,6 +46,8 @@ export interface OverlaySettings {
 
   // Anillo de progreso y rotación orbital
   ringRotateEnabled: boolean;
+  ringAutoBpm: boolean;
+  ringBpmBeatsPerTurn: number;
   ringRotateSpeed: number;
   ringRotateDir: RingRotateDir;
   ringStartAngle: number;
@@ -113,6 +115,8 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   logoCircleRadiusScale: 0.88,
 
   ringRotateEnabled: true,
+  ringAutoBpm: true,
+  ringBpmBeatsPerTurn: 32,
   ringRotateSpeed: 18,
   ringRotateDir: 1,
   ringStartAngle: -90,

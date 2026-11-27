@@ -13,6 +13,10 @@ import {
   type LyricCue,
   type OverlaySettings,
 } from "./types/studio";
+import {
+  calculateRotationSpeedFromBpm,
+  detectBpmFromFile,
+} from "./utils/bpmDetector";
 import { renderOverlayFrame } from "./utils/canvasRenderer";
 import { createDefaultLogoImage, loadImageFromFile } from "./utils/defaultLogo";
 import { getSupportedExportFormats } from "./utils/exportFormats";
@@ -29,6 +33,9 @@ function App() {
 
   // Archivos y medios
   const [hasAudio, setHasAudio] = useState(false);
+  const [detectedBpm, setDetectedBpm] = useState<number | null>(null);
+  const [isDetectingBpm, setIsDetectingBpm] = useState(false);
+  const bpmJobIdRef = useRef(0);
   const [audioFileName, setAudioFileName] = useState(
     "Subir archivo de audio...",
   );
@@ -313,6 +320,24 @@ function App() {
     setIsMuted((prev) => !prev);
   }, []);
 
+  // Sincronizar velocidad del anillo cuando cambia el BPM detectado o la cadencia
+  useEffect(() => {
+    if (!settings.ringAutoBpm || detectedBpm === null) return;
+    const nextSpeed = calculateRotationSpeedFromBpm(
+      detectedBpm,
+      settings.ringBpmBeatsPerTurn,
+    );
+    setSettings((prev) =>
+      prev.ringRotateSpeed === nextSpeed
+        ? prev
+        : { ...prev, ringRotateSpeed: nextSpeed },
+    );
+  }, [detectedBpm, settings.ringAutoBpm, settings.ringBpmBeatsPerTurn]);
+
+  const handleBpmAdjust = useCallback((nextBpm: number) => {
+    setDetectedBpm(nextBpm);
+  }, []);
+
   // Archivos
   const handleAudioSelect = useCallback(
     (file: File) => {
@@ -331,19 +356,59 @@ function App() {
         setSettings((prev) => ({ ...prev, artist, title }));
       }
 
-      showToast("Canción cargada correctamente.", "success");
+      const jobId = ++bpmJobIdRef.current;
+      setDetectedBpm(null);
+      setIsDetectingBpm(true);
+
+      void detectBpmFromFile(file)
+        .then(({ bpm }) => {
+          if (bpmJobIdRef.current !== jobId) return;
+          setDetectedBpm(bpm);
+          setIsDetectingBpm(false);
+
+          const cur = settingsRef.current;
+          if (cur.ringAutoBpm) {
+            const speed = calculateRotationSpeedFromBpm(
+              bpm,
+              cur.ringBpmBeatsPerTurn,
+            );
+            showToast(
+              `Canción cargada · ${bpm} BPM detectados (rotación: ${speed} °/s)`,
+              "success",
+            );
+          } else {
+            showToast(`Canción cargada · ${bpm} BPM detectados.`, "success");
+          }
+        })
+        .catch(() => {
+          if (bpmJobIdRef.current !== jobId) return;
+          setDetectedBpm(null);
+          setIsDetectingBpm(false);
+          showToast(
+            "Canción cargada (no se pudo detectar el BPM automáticamente).",
+            "warning",
+          );
+        });
     },
     [loadAudioFile, showToast],
   );
 
   const handleClearAudio = useCallback(() => {
+    bpmJobIdRef.current++;
     clearAudioFile();
     simRef.current.hasAudio = false;
     simRef.current.isPlaying = false;
     simRef.current.demoCurrentTime = simRef.current.demoDuration * 0.35;
     setHasAudio(false);
+    setDetectedBpm(null);
+    setIsDetectingBpm(false);
     setIsPlaying(false);
     setAudioFileName("Subir archivo de audio...");
+    setSettings((prev) =>
+      prev.ringAutoBpm
+        ? { ...prev, ringRotateSpeed: DEFAULT_SETTINGS.ringRotateSpeed }
+        : prev,
+    );
     syncPlaybackState();
   }, [clearAudioFile, syncPlaybackState]);
 
@@ -555,6 +620,8 @@ function App() {
           settings={settings}
           formats={formats}
           hasAudio={hasAudio}
+          detectedBpm={detectedBpm}
+          isDetectingBpm={isDetectingBpm}
           audioFileName={audioFileName}
           logoFileName={logoFileName}
           srtFileName={srtFileName}
@@ -564,6 +631,7 @@ function App() {
           isRecording={isRecording}
           progress={progress}
           onUpdateSetting={updateSetting}
+          onBpmAdjust={handleBpmAdjust}
           onAudioSelect={handleAudioSelect}
           onClearAudio={handleClearAudio}
           onLogoSelect={handleLogoSelect}

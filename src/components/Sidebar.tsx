@@ -10,6 +10,8 @@ interface SidebarProps {
   settings: OverlaySettings;
   formats: ExportFormatOption[];
   hasAudio: boolean;
+  detectedBpm: number | null;
+  isDetectingBpm: boolean;
   audioFileName: string;
   logoFileName: string;
   srtFileName: string;
@@ -22,6 +24,7 @@ interface SidebarProps {
     key: K,
     value: OverlaySettings[K],
   ) => void;
+  onBpmAdjust: (nextBpm: number) => void;
   onAudioSelect: (file: File) => void;
   onClearAudio: () => void;
   onLogoSelect: (file: File) => void;
@@ -40,6 +43,8 @@ export function Sidebar({
   settings,
   formats,
   hasAudio,
+  detectedBpm,
+  isDetectingBpm,
   audioFileName,
   logoFileName,
   srtFileName,
@@ -49,6 +54,7 @@ export function Sidebar({
   isRecording,
   progress,
   onUpdateSetting,
+  onBpmAdjust,
   onAudioSelect,
   onClearAudio,
   onLogoSelect,
@@ -74,7 +80,14 @@ export function Sidebar({
         onResetLogo={onResetLogo}
       />
 
-      <RingLogoSection settings={settings} onUpdate={onUpdateSetting} />
+      <RingLogoSection
+        settings={settings}
+        hasAudio={hasAudio}
+        detectedBpm={detectedBpm}
+        isDetectingBpm={isDetectingBpm}
+        onUpdate={onUpdateSetting}
+        onBpmAdjust={onBpmAdjust}
+      />
 
       <SongTextSection settings={settings} onUpdate={onUpdateSetting} />
 

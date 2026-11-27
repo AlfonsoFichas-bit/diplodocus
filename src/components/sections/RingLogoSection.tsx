@@ -3,18 +3,31 @@ import type {
   RingCap,
   RingRotateDir,
 } from "../../types/studio";
+import { BEATS_PER_TURN_OPTIONS } from "../../utils/bpmDetector";
 import { AccordionSection } from "../ui/AccordionSection";
 import { SliderField } from "../ui/SliderField";
 
 interface RingLogoSectionProps {
   settings: OverlaySettings;
+  hasAudio: boolean;
+  detectedBpm: number | null;
+  isDetectingBpm: boolean;
   onUpdate: <K extends keyof OverlaySettings>(
     key: K,
     value: OverlaySettings[K],
   ) => void;
+  onBpmAdjust: (nextBpm: number) => void;
 }
 
-export function RingLogoSection({ settings, onUpdate }: RingLogoSectionProps) {
+export function RingLogoSection({
+  settings,
+  hasAudio,
+  detectedBpm,
+  isDetectingBpm,
+  onUpdate,
+  onBpmAdjust,
+}: RingLogoSectionProps) {
+  const isBpmSynced = settings.ringAutoBpm && detectedBpm !== null;
   return (
     <AccordionSection
       title="2. Logo y Anillo de Progreso"
@@ -145,15 +158,105 @@ export function RingLogoSection({ settings, onUpdate }: RingLogoSectionProps) {
             settings.ringRotateEnabled ? "" : "opacity-40 pointer-events-none"
           }`}
         >
-          <SliderField
-            label="Velocidad de rotación"
-            valueDisplay={`${settings.ringRotateSpeed} °/s`}
-            valueClassName="font-mono text-cyan-300"
-            value={settings.ringRotateSpeed}
-            min={0}
-            max={180}
-            onChange={(v) => onUpdate("ringRotateSpeed", v)}
-          />
+          {/* Sincronización automática con BPM de la canción */}
+          <div className="p-2 rounded-lg bg-studio-bg/80 border border-indigo-500/25 space-y-2">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-slate-200 font-medium">
+                Sincronizar velocidad con BPM
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.ringAutoBpm}
+                onChange={(e) => onUpdate("ringAutoBpm", e.target.checked)}
+                className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
+              />
+            </label>
+
+            {settings.ringAutoBpm && (
+              <div className="space-y-2 pt-1 border-t border-studio-border/60">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400">
+                    Tempo detectado:
+                  </span>
+                  {isDetectingBpm ? (
+                    <span className="text-[11px] font-mono text-amber-300 animate-pulse">
+                      Analizando BPM...
+                    </span>
+                  ) : detectedBpm !== null ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        title="Dividir BPM entre 2"
+                        onClick={() =>
+                          onBpmAdjust(Math.max(30, Math.round(detectedBpm / 2)))
+                        }
+                        className="px-1.5 py-0.5 rounded bg-studio-card hover:bg-white/10 border border-studio-border text-[10px] text-slate-300 font-mono transition"
+                      >
+                        ÷2
+                      </button>
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-mono font-semibold text-cyan-300">
+                        {detectedBpm} BPM
+                      </span>
+                      <button
+                        type="button"
+                        title="Multiplicar BPM por 2"
+                        onClick={() =>
+                          onBpmAdjust(Math.min(300, Math.round(detectedBpm * 2)))
+                        }
+                        className="px-1.5 py-0.5 rounded bg-studio-card hover:bg-white/10 border border-studio-border text-[10px] text-slate-300 font-mono transition"
+                      >
+                        ×2
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">
+                      {hasAudio ? "No detectado (manual)" : "Carga una canción"}
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Cadencia (1 vuelta completa cada)
+                  </label>
+                  <select
+                    value={settings.ringBpmBeatsPerTurn}
+                    onChange={(e) =>
+                      onUpdate("ringBpmBeatsPerTurn", Number(e.target.value))
+                    }
+                    className="w-full bg-studio-panel border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                  >
+                    {BEATS_PER_TURN_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div
+            className={
+              isBpmSynced ? "opacity-55 pointer-events-none" : undefined
+            }
+          >
+            <SliderField
+              label={
+                isBpmSynced
+                  ? "Velocidad de rotación (Auto BPM)"
+                  : "Velocidad de rotación"
+              }
+              valueDisplay={`${settings.ringRotateSpeed} °/s`}
+              valueClassName="font-mono text-cyan-300"
+              value={settings.ringRotateSpeed}
+              min={0}
+              max={180}
+              step={0.5}
+              onChange={(v) => onUpdate("ringRotateSpeed", v)}
+            />
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5 items-center">
             <div>
