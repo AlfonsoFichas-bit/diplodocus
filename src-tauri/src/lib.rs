@@ -1,10 +1,12 @@
 mod ass_generator;
 mod ffmpeg_export;
+mod font_manager;
 mod native_overlay;
 
 use ffmpeg_export::{
     check_ffmpeg, save_temp_file, start_native_export, stop_native_export, FfmpegExportState,
 };
+use font_manager::{inspect_font_family, list_system_fonts};
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -22,6 +24,8 @@ pub fn run() {
             save_temp_file,
             start_native_export,
             stop_native_export,
+            list_system_fonts,
+            inspect_font_family,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

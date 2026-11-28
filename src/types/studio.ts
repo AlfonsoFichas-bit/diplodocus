@@ -88,6 +88,7 @@ export interface OverlaySettings {
   lyricsUppercase: boolean;
   lyricsShadow: boolean;
   lyricsStroke: boolean;
+  lyricsStrokeWidth: number;
 }
 
 export const RESOLUTION_DIMENSIONS: Record<
@@ -155,4 +156,5 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   lyricsUppercase: true,
   lyricsShadow: true,
   lyricsStroke: false,
+  lyricsStrokeWidth: 6,
 };

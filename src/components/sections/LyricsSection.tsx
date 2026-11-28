@@ -5,6 +5,7 @@ import { SliderField } from "../ui/SliderField";
 
 interface LyricsSectionProps {
   settings: OverlaySettings;
+  systemFonts: string[];
   srtFileName: string;
   srtCountBadge: string;
   onUpdate: <K extends keyof OverlaySettings>(
@@ -16,8 +17,17 @@ interface LyricsSectionProps {
   onClearLyrics: () => void;
 }
 
+const STUDIO_LYRICS_FONTS = new Set([
+  "Permanent Marker",
+  "Sedgwick Ave",
+  "Montserrat",
+  "Oswald",
+  "Inter",
+]);
+
 export function LyricsSection({
   settings,
+  systemFonts,
   srtFileName,
   srtCountBadge,
   onUpdate,
@@ -26,6 +36,9 @@ export function LyricsSection({
   onClearLyrics,
 }: LyricsSectionProps) {
   const srtInputRef = useRef<HTMLInputElement>(null);
+  const extraSystemFonts = systemFonts.filter(
+    (f) => !STUDIO_LYRICS_FONTS.has(f),
+  );
 
   const offsetSign = settings.lyricsOffset > 0 ? "+" : "";
 
@@ -139,11 +152,22 @@ export function LyricsSection({
               onChange={(e) => onUpdate("lyricsFont", e.target.value)}
               className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-500"
             >
-              <option value="Permanent Marker">Brush 1:1 (Marker)</option>
-              <option value="Sedgwick Ave">Manuscrita (Brush)</option>
-              <option value="Montserrat">Montserrat Bold</option>
-              <option value="Oswald">Oswald Condensada</option>
-              <option value="Inter">Inter Moderna</option>
+              <optgroup label="Estudio">
+                <option value="Permanent Marker">Brush 1:1 (Marker)</option>
+                <option value="Sedgwick Ave">Manuscrita (Brush)</option>
+                <option value="Montserrat">Montserrat Bold</option>
+                <option value="Oswald">Oswald Condensada</option>
+                <option value="Inter">Inter Moderna</option>
+              </optgroup>
+              {extraSystemFonts.length > 0 && (
+                <optgroup label="Fuentes del sistema">
+                  {extraSystemFonts.map((font) => (
+                    <option key={font} value={font}>
+                      {font}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
           <div className="flex items-center gap-2">
@@ -251,6 +275,20 @@ export function LyricsSection({
             <span className="text-[11px] text-slate-300">Borde</span>
           </label>
         </div>
+
+        {settings.lyricsStroke && (
+          <div className="p-2.5 rounded-xl bg-studio-bg/80 border border-studio-border">
+            <SliderField
+              label="Grosor del borde"
+              valueDisplay={`${settings.lyricsStrokeWidth}px`}
+              value={settings.lyricsStrokeWidth}
+              min={1}
+              max={18}
+              step={0.5}
+              onChange={(v) => onUpdate("lyricsStrokeWidth", v)}
+            />
+          </div>
+        )}
       </div>
     </AccordionSection>
   );

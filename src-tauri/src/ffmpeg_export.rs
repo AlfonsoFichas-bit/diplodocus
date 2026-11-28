@@ -35,6 +35,7 @@ pub struct NativeExportConfig {
     pub bg_media_path: Option<String>,
     pub audio_path: Option<String>,
     pub logo_path: Option<String>,
+    pub custom_font_paths: Vec<String>,
     pub default_logo_svg: String,
     pub overlay: OverlayRenderSettings,
     pub lyrics_enabled: bool,
@@ -233,7 +234,11 @@ pub fn start_native_export(
         config.default_logo_svg.as_bytes().to_vec()
     };
 
-    let renderer = NativeOverlayRenderer::new(config.overlay.clone(), &logo_bytes)?;
+    let renderer = NativeOverlayRenderer::new(
+        config.overlay.clone(),
+        &logo_bytes,
+        &config.custom_font_paths,
+    )?;
 
     let ext = if config.format == "mp4" { "mp4" } else { "webm" };
     let download_dir = app
@@ -263,10 +268,28 @@ pub fn start_native_export(
         .map_err(|e| format!("No se pudo crear directorio temporal del trabajo: {e}"))?;
 
     let has_lyrics = config.lyrics_enabled && !config.lyrics_cues.is_empty();
+    let mut has_custom_fonts_dir = false;
     if has_lyrics {
         let ass_content = generate_ass_subtitles(&config.lyrics_cues, &config.lyrics_config);
         fs::write(job_dir.join("lyrics.ass"), ass_content)
             .map_err(|e| format!("No se pudo escribir lyrics.ass: {e}"))?;
+
+        if !config.custom_font_paths.is_empty() {
+            let fonts_dir = job_dir.join("fonts");
+            if fs::create_dir_all(&fonts_dir).is_ok() {
+                for (idx, fp) in config.custom_font_paths.iter().enumerate() {
+                    let src_path = Path::new(fp);
+                    if src_path.exists() {
+                        let ext = src_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("ttf");
+                        let _ = fs::copy(src_path, fonts_dir.join(format!("font_{idx}.{ext}")));
+                        has_custom_fonts_dir = true;
+                    }
+                }
+            }
+        }
     }
 
     let duration_sec = config.duration_sec.max(0.1);
@@ -367,8 +390,13 @@ pub fn start_native_export(
     let ov_y = renderer.region.y;
 
     let filter_complex = if has_lyrics {
+        let ass_filter = if has_custom_fonts_dir {
+            "ass=lyrics.ass:fontsdir=fonts"
+        } else {
+            "ass=lyrics.ass"
+        };
         format!(
-            "[0:v]{bg_filter_str}[bg];[bg][1:v]overlay={ov_x}:{ov_y}:format=auto:shortest=1[ov];[ov]ass=lyrics.ass[vout]"
+            "[0:v]{bg_filter_str}[bg];[bg][1:v]overlay={ov_x}:{ov_y}:format=auto:shortest=1[ov];[ov]{ass_filter}[vout]"
         )
     } else {
         format!(
@@ -527,6 +555,7 @@ pub fn start_native_export(
     let bg_media_cleanup = config.bg_media_path;
     let audio_cleanup = config.audio_path;
     let logo_cleanup = config.logo_path;
+    let fonts_cleanup = config.custom_font_paths;
 
     thread::spawn(move || {
         let mut frame_buf = Vec::new();
@@ -563,6 +592,9 @@ pub fn start_native_export(
             if let Some(p) = opt_p {
                 let _ = fs::remove_file(p);
             }
+        }
+        for fp in fonts_cleanup {
+            let _ = fs::remove_file(fp);
         }
 
         // Liberar estado activo

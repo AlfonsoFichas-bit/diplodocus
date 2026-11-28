@@ -4,13 +4,28 @@ import { SliderField } from "../ui/SliderField";
 
 interface SongTextSectionProps {
   settings: OverlaySettings;
+  systemFonts: string[];
   onUpdate: <K extends keyof OverlaySettings>(
     key: K,
     value: OverlaySettings[K],
   ) => void;
 }
 
-export function SongTextSection({ settings, onUpdate }: SongTextSectionProps) {
+const STUDIO_SONG_FONTS = new Set([
+  "Montserrat",
+  "Inter",
+  "Roboto",
+  "system-ui",
+]);
+
+export function SongTextSection({
+  settings,
+  systemFonts,
+  onUpdate,
+}: SongTextSectionProps) {
+  const extraSystemFonts = systemFonts.filter(
+    (f) => !STUDIO_SONG_FONTS.has(f),
+  );
   return (
     <AccordionSection
       title="3. Datos de la Canción"
@@ -69,10 +84,21 @@ export function SongTextSection({ settings, onUpdate }: SongTextSectionProps) {
             onChange={(e) => onUpdate("fontFamily", e.target.value)}
             className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
           >
-            <option value="Montserrat">Montserrat (1:1)</option>
-            <option value="Inter">Inter</option>
-            <option value="Roboto">Roboto</option>
-            <option value="system-ui">Sistema (Sans)</option>
+            <optgroup label="Estudio">
+              <option value="Montserrat">Montserrat (1:1)</option>
+              <option value="Inter">Inter</option>
+              <option value="Roboto">Roboto</option>
+              <option value="system-ui">Sistema (Sans)</option>
+            </optgroup>
+            {extraSystemFonts.length > 0 && (
+              <optgroup label="Fuentes del sistema">
+                {extraSystemFonts.map((font) => (
+                  <option key={font} value={font}>
+                    {font}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 

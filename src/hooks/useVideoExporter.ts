@@ -146,6 +146,7 @@ export function useVideoExporter() {
             bgMediaPath,
             audioPath,
             logoPath,
+            customFontPaths: [],
             defaultLogoSvg: DEFAULT_LOGO_SVG,
             overlay: {
               width: params.width,
@@ -193,6 +194,7 @@ export function useVideoExporter() {
               uppercase: s.lyricsUppercase,
               shadow: s.lyricsShadow,
               stroke: s.lyricsStroke,
+              strokeWidth: s.lyricsStrokeWidth,
             },
           },
         });

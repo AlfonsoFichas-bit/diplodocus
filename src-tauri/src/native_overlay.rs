@@ -297,7 +297,11 @@ fn build_arc_path(cx: f32, cy: f32, r: f32, start_rad: f32, sweep_rad: f32) -> O
 }
 
 impl NativeOverlayRenderer {
-    pub fn new(settings: OverlayRenderSettings, logo_bytes: &[u8]) -> Result<Self, String> {
+    pub fn new(
+        settings: OverlayRenderSettings,
+        logo_bytes: &[u8],
+        custom_font_paths: &[String],
+    ) -> Result<Self, String> {
         let res_scale = settings.width as f32 / 1920.0;
         let total_scale = res_scale * settings.overlay_scale as f32;
 
@@ -319,6 +323,9 @@ impl NativeOverlayRenderer {
         };
 
         let mut font_system = FontSystem::new();
+        for font_path in custom_font_paths {
+            let _ = font_system.db_mut().load_font_file(font_path);
+        }
         let mut swash_cache = SwashCache::new();
 
         let title_px = settings.title_size as f32 * total_scale;

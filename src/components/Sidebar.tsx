@@ -9,6 +9,7 @@ import { SongTextSection } from "./sections/SongTextSection";
 interface SidebarProps {
   settings: OverlaySettings;
   formats: ExportFormatOption[];
+  systemFonts: string[];
   hasAudio: boolean;
   detectedBpm: number | null;
   isDetectingBpm: boolean;
@@ -42,6 +43,7 @@ interface SidebarProps {
 export function Sidebar({
   settings,
   formats,
+  systemFonts,
   hasAudio,
   detectedBpm,
   isDetectingBpm,
@@ -89,10 +91,15 @@ export function Sidebar({
         onBpmAdjust={onBpmAdjust}
       />
 
-      <SongTextSection settings={settings} onUpdate={onUpdateSetting} />
+      <SongTextSection
+        settings={settings}
+        systemFonts={systemFonts}
+        onUpdate={onUpdateSetting}
+      />
 
       <LyricsSection
         settings={settings}
+        systemFonts={systemFonts}
         srtFileName={srtFileName}
         srtCountBadge={srtCountBadge}
         onUpdate={onUpdateSetting}

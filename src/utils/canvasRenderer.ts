@@ -285,22 +285,27 @@ export function renderOverlayFrame(
   const hasTitle = settings.title.trim().length > 0;
   const hasArtist = settings.artist.trim().length > 0;
 
+  const cssFont =
+    settings.fontFamily === "system-ui"
+      ? "system-ui, sans-serif"
+      : `"${settings.fontFamily}", sans-serif`;
+
   if (hasTitle && hasArtist) {
     const totalTextHeight = titlePx + artistPx + lineSpacing;
     const titleY = cy - totalTextHeight / 2 + titlePx / 2;
     const artistY = cy + totalTextHeight / 2 - artistPx / 2;
 
-    ctx.font = `700 ${titlePx}px "${settings.fontFamily}", sans-serif`;
+    ctx.font = `700 ${titlePx}px ${cssFont}`;
     ctx.fillText(settings.title, textX, titleY);
 
-    ctx.font = `400 ${artistPx}px "${settings.fontFamily}", sans-serif`;
+    ctx.font = `400 ${artistPx}px ${cssFont}`;
     ctx.globalAlpha = 0.92;
     ctx.fillText(settings.artist, textX, artistY);
   } else if (hasTitle) {
-    ctx.font = `700 ${titlePx}px "${settings.fontFamily}", sans-serif`;
+    ctx.font = `700 ${titlePx}px ${cssFont}`;
     ctx.fillText(settings.title, textX, cy);
   } else if (hasArtist) {
-    ctx.font = `400 ${artistPx}px "${settings.fontFamily}", sans-serif`;
+    ctx.font = `400 ${artistPx}px ${cssFont}`;
     ctx.fillText(settings.artist, textX, cy);
   }
   ctx.restore();
@@ -425,7 +430,7 @@ function renderLyrics(
   wrappedLines.forEach((line, idx) => {
     const y = -totalH / 2 + idx * lineHeight;
     if (settings.lyricsStroke) {
-      ctx.lineWidth = Math.max(2, fontSizePx * 0.08);
+      ctx.lineWidth = Math.max(1, settings.lyricsStrokeWidth * resScale);
       ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
       ctx.lineJoin = "round";
       ctx.strokeText(line, 0, y);

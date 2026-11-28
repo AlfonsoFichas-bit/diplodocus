@@ -23,6 +23,7 @@ pub struct AssLyricsConfig {
     pub uppercase: bool,
     pub shadow: bool,
     pub stroke: bool,
+    pub stroke_width: f64,
 }
 
 fn hex_to_ass_bgr(hex: &str) -> String {
@@ -67,7 +68,7 @@ pub fn generate_ass_subtitles(cues: &[LyricCue], cfg: &AssLyricsConfig) -> Strin
     };
     let primary_color = hex_to_ass_bgr(&cfg.color);
     let outline_width = if cfg.stroke {
-        (font_size as f64 * 0.06).max(2.0)
+        (cfg.stroke_width * 0.5 * res_scale).max(0.8)
     } else {
         0.0
     };
@@ -89,11 +90,17 @@ pub fn generate_ass_subtitles(cues: &[LyricCue], cfg: &AssLyricsConfig) -> Strin
     out.push_str("WrapStyle: 0\n");
     out.push_str("ScaledBorderAndShadow: yes\n\n");
 
+    let safe_font = if cfg.font_family == "system-ui" {
+        "Segoe UI".to_string()
+    } else {
+        cfg.font_family.replace(',', "")
+    };
+
     out.push_str("[V4+ Styles]\n");
     out.push_str("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n");
     out.push_str(&format!(
         "Style: Default,{},{},{},&H00FFFFFF,&H26000000,&H38000000,{},0,0,0,100,100,0,0,1,{:.2},{:.2},5,{},{},0,1\n\n",
-        cfg.font_family,
+        safe_font,
         font_size,
         primary_color,
         bold,

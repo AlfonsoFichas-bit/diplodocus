@@ -32,6 +32,7 @@ function App() {
   const [formats, setFormats] = useState<ExportFormatOption[]>(() =>
     getSupportedExportFormats(),
   );
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
 
   const [settings, setSettings] = useState<OverlaySettings>(() => ({
     ...DEFAULT_SETTINGS,
@@ -48,6 +49,14 @@ function App() {
           ...prev,
           exportMime: ffFormats[0]?.mime ?? prev.exportMime,
         }));
+      })
+      .catch(() => {});
+
+    invoke<string[]>("list_system_fonts")
+      .then((fonts) => {
+        if (Array.isArray(fonts) && fonts.length > 0) {
+          setSystemFonts(fonts);
+        }
       })
       .catch(() => {});
   }, []);
@@ -722,6 +731,7 @@ function App() {
         <Sidebar
           settings={settings}
           formats={formats}
+          systemFonts={systemFonts}
           hasAudio={hasAudio}
           detectedBpm={detectedBpm}
           isDetectingBpm={isDetectingBpm}
