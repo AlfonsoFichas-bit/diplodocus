@@ -112,6 +112,10 @@ export function useVideoExporter() {
         );
       };
 
+      // Arrancar el recorder primero para capturar el audio desde el
+      // inicio exacto de la canción. El audio debe haber sido
+      // pre-bufferizado en onPrepare (seeked + canplay) para que
+      // play() empiece a producir señal de forma instantánea, sin gap.
       recorder.start(250);
       await params.onStarted();
 

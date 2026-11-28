@@ -90,7 +90,7 @@ function App() {
   const isRecordingRef = useRef(isRecording);
   isRecordingRef.current = isRecording;
 
-  const { audioRef, initAudioGraph, loadAudioFile, clearAudioFile } =
+  const { audioRef, initAudioGraph, loadAudioFile, clearAudioFile, getAudioLatency } =
     useAudioEngine({
       volume,
       isMuted,
@@ -188,9 +188,18 @@ function App() {
       const ctx = canvas?.getContext("2d", { alpha: true });
       if (canvas && ctx) {
         const curSettings = settingsRef.current;
-        const currentTimeSec = sim.hasAudio
+        // audioEl.currentTime reporta la posición lógica de reproducción,
+        // pero la señal real que llega a recordDest (y se graba) está
+        // retrasada por la latencia del pipeline de Web Audio.
+        // Durante la grabación restamos esa latencia para que el canvas
+        // (lyrics, progreso, etc.) se sincronice con la señal grabada.
+        const rawTime = sim.hasAudio
           ? audioEl?.currentTime || 0
           : sim.demoCurrentTime;
+        const latencyCompensation = isRecordingRef.current
+          ? getAudioLatency()
+          : 0;
+        const currentTimeSec = Math.max(0, rawTime - latencyCompensation);
 
         renderOverlayFrame(ctx, {
           width: canvas.width,
@@ -548,7 +557,38 @@ function App() {
             forceMuteMonitor:
               isMuted || settingsRef.current.muteDuringRecord,
           });
+          // Seek al inicio y esperar a que el navegador tenga datos
+          // suficientes en la posición 0. Sin esta espera, play()
+          // produce un micro-gap (ms de canción → silencio → canción)
+          // porque el buffer aún no está listo y el decoder tiene que
+          // alcanzar la posición nueva.
           audioEl.currentTime = 0;
+          await new Promise<void>((resolve) => {
+            let resolved = false;
+            const done = () => {
+              if (resolved) return;
+              resolved = true;
+              audioEl.removeEventListener("seeked", check);
+              audioEl.removeEventListener("canplay", check);
+              resolve();
+            };
+            const check = () => {
+              if (
+                !audioEl.seeking &&
+                audioEl.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
+              ) {
+                done();
+              }
+            };
+            audioEl.addEventListener("seeked", check);
+            audioEl.addEventListener("canplay", check);
+            // Comprobar inmediatamente por si ya está listo (p.ej. blob
+            // local donde el seek es instantáneo).
+            check();
+            // Fallback: si el navegador nunca dispara los eventos (edge
+            // case con blob URLs), resolver después de 300 ms.
+            window.setTimeout(done, 300);
+          });
         } else {
           simRef.current.demoCurrentTime = 0;
         }
@@ -567,6 +607,14 @@ function App() {
       onStarted: async () => {
         const audioEl = audioRef.current;
         if (simRef.current.hasAudio && audioEl) {
+          // Asegurar que el AudioContext no fue suspendido por el
+          // navegador entre onPrepare y ahora.
+          await initAudioGraph({
+            forceMuteMonitor:
+              isMuted || settingsRef.current.muteDuringRecord,
+          });
+          // Iniciar reproducción. Gracias al pre-buffering en
+          // onPrepare, play() produce señal inmediatamente sin gap.
           await audioEl.play();
         }
         simRef.current.isPlaying = true;

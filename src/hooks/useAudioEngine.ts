@@ -127,10 +127,22 @@ export function useAudioEngine({
     };
   }, []);
 
+  const getAudioLatency = useCallback((): number => {
+    const graph = graphRef.current;
+    if (!graph) return 0;
+    // baseLatency = latencia inherente del pipeline de procesamiento de
+    // audio (típicamente 1-3 render quanta, ~2.9-8.7 ms a 44.1 kHz).
+    // outputLatency = latencia hasta la salida de hardware (no aplica
+    // directamente a recordDest, pero la incluimos como margen de
+    // seguridad conservador).
+    return (graph.ctx.baseLatency || 0) + (graph.ctx.outputLatency || 0);
+  }, []);
+
   return {
     audioRef,
     initAudioGraph,
     loadAudioFile,
     clearAudioFile,
+    getAudioLatency,
   };
 }
