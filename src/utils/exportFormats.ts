@@ -8,6 +8,26 @@ const CANDIDATE_FORMATS: ExportFormatOption[] = [
   { label: "MP4 Estándar", mime: "video/mp4", ext: "mp4" },
 ];
 
+export function getFfmpegExportFormats(): ExportFormatOption[] {
+  return [
+    {
+      label: "MP4 H.264 (FFmpeg · Alta compatibilidad)",
+      mime: "ffmpeg:mp4",
+      ext: "mp4",
+    },
+    {
+      label: "WebM VP9 (FFmpeg · Alta calidad / Alfa)",
+      mime: "ffmpeg:webm_vp9",
+      ext: "webm",
+    },
+    {
+      label: "WebM VP8 (FFmpeg · Compatible / Alfa)",
+      mime: "ffmpeg:webm_vp8",
+      ext: "webm",
+    },
+  ];
+}
+
 /**
  * Detecta los formatos de video soportados por MediaRecorder en el entorno actual.
  */

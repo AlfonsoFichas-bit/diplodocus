@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { Header } from "./components/Header";
@@ -10,6 +11,7 @@ import { useVideoExporter } from "./hooks/useVideoExporter";
 import {
   DEFAULT_SETTINGS,
   RESOLUTION_DIMENSIONS,
+  type ExportFormatOption,
   type LyricCue,
   type OverlaySettings,
 } from "./types/studio";
@@ -19,20 +21,44 @@ import {
 } from "./utils/bpmDetector";
 import { renderOverlayFrame } from "./utils/canvasRenderer";
 import { createDefaultLogoImage, loadImageFromFile } from "./utils/defaultLogo";
-import { getSupportedExportFormats } from "./utils/exportFormats";
+import {
+  getFfmpegExportFormats,
+  getSupportedExportFormats,
+} from "./utils/exportFormats";
 import { getDemoLyrics, parseSRT } from "./utils/srtParser";
 
 function App() {
   const { toasts, showToast } = useToast();
-  const formats = useMemo(() => getSupportedExportFormats(), []);
+  const [formats, setFormats] = useState<ExportFormatOption[]>(() =>
+    getSupportedExportFormats(),
+  );
 
   const [settings, setSettings] = useState<OverlaySettings>(() => ({
     ...DEFAULT_SETTINGS,
-    exportMime: formats[0]?.mime ?? "",
+    exportMime: getSupportedExportFormats()[0]?.mime ?? "",
   }));
+
+  useEffect(() => {
+    invoke<boolean>("check_ffmpeg")
+      .then((available) => {
+        if (!available) return;
+        const ffFormats = getFfmpegExportFormats();
+        setFormats(ffFormats);
+        setSettings((prev) => ({
+          ...prev,
+          exportMime: ffFormats[0]?.mime ?? prev.exportMime,
+        }));
+      })
+      .catch(() => {});
+  }, []);
 
   // Archivos y medios
   const [hasAudio, setHasAudio] = useState(false);
+  const audioFileRef = useRef<File | null>(null);
+  const logoFileRef = useRef<File | null>(null);
+  const bgImageFileRef = useRef<File | null>(null);
+  const bgVideoFileRef = useRef<File | null>(null);
+  const isDeterministicExportRef = useRef(false);
   const [detectedBpm, setDetectedBpm] = useState<number | null>(null);
   const [isDetectingBpm, setIsDetectingBpm] = useState(false);
   const bpmJobIdRef = useRef(0);
@@ -156,6 +182,11 @@ function App() {
     let rafId = 0;
 
     const loop = (timestamp: number) => {
+      if (isDeterministicExportRef.current) {
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
+
       const sim = simRef.current;
       if (!sim.lastFrameTime) sim.lastFrameTime = timestamp;
       const dt = Math.min(0.1, (timestamp - sim.lastFrameTime) / 1000);
@@ -350,6 +381,7 @@ function App() {
   // Archivos
   const handleAudioSelect = useCallback(
     (file: File) => {
+      audioFileRef.current = file;
       loadAudioFile(file);
       simRef.current.hasAudio = true;
       simRef.current.isPlaying = false;
@@ -404,6 +436,7 @@ function App() {
 
   const handleClearAudio = useCallback(() => {
     bpmJobIdRef.current++;
+    audioFileRef.current = null;
     clearAudioFile();
     simRef.current.hasAudio = false;
     simRef.current.isPlaying = false;
@@ -425,6 +458,7 @@ function App() {
     async (file: File) => {
       try {
         const img = await loadImageFromFile(file);
+        logoFileRef.current = file;
         logoImgRef.current = img;
         setLogoFileName(file.name);
         showToast("Logo cargado y centrado automáticamente.", "success");
@@ -436,6 +470,7 @@ function App() {
   );
 
   const handleResetLogo = useCallback(async () => {
+    logoFileRef.current = null;
     await loadDemoLogo();
     showToast("Logo de ejemplo restaurado.", "info");
   }, [loadDemoLogo, showToast]);
@@ -487,6 +522,7 @@ function App() {
     async (file: File) => {
       try {
         const img = await loadImageFromFile(file);
+        bgImageFileRef.current = file;
         bgImageRef.current = img;
         setBgImageName(file.name);
         showToast("Imagen de fondo cargada.", "success");
@@ -502,6 +538,7 @@ function App() {
       const videoEl = bgVideoRef.current;
       if (!videoEl) return;
 
+      bgVideoFileRef.current = file;
       if (bgVideoUrlRef.current) {
         URL.revokeObjectURL(bgVideoUrlRef.current);
       }
@@ -532,6 +569,11 @@ function App() {
     if (!canvas) return;
     const curSettings = settingsRef.current;
     const dims = RESOLUTION_DIMENSIONS[curSettings.resolution];
+    const isFfmpeg = curSettings.exportMime.startsWith("ffmpeg:");
+    const totalDurationSec =
+      simRef.current.hasAudio && audioRef.current?.duration
+        ? audioRef.current.duration
+        : simRef.current.demoDuration;
 
     void startRecording({
       canvas,
@@ -541,8 +583,20 @@ function App() {
       bitrate: curSettings.bitrate,
       mimeType: curSettings.exportMime,
       formats,
-      title: curSettings.title,
+      settings: curSettings,
+      lyricsCues: lyricsCuesRef.current,
       hasAudio: simRef.current.hasAudio,
+      audioFile: audioFileRef.current,
+      logoFile: logoFileRef.current,
+      bgImageFile: bgImageFileRef.current,
+      bgVideoFile: bgVideoFileRef.current,
+      totalDurationSec,
+      onNativeProgress: (progressRatio, timeSec, durSec) => {
+        simRef.current.progress = progressRatio;
+        setProgress(progressRatio);
+        setCurrentTime(timeSec);
+        setDuration(durSec);
+      },
       getAudioTracks: async () => {
         const graph = await initAudioGraph({
           forceMuteMonitor:
@@ -552,16 +606,22 @@ function App() {
       },
       onPrepare: async () => {
         const audioEl = audioRef.current;
+        if (isFfmpeg) {
+          isDeterministicExportRef.current = true;
+          if (audioEl && !audioEl.paused) audioEl.pause();
+          if (bgVideoRef.current && !bgVideoRef.current.paused) {
+            bgVideoRef.current.pause();
+          }
+          simRef.current.isPlaying = false;
+          setIsPlaying(false);
+          return;
+        }
+
         if (simRef.current.hasAudio && audioEl) {
           await initAudioGraph({
             forceMuteMonitor:
               isMuted || settingsRef.current.muteDuringRecord,
           });
-          // Seek al inicio y esperar a que el navegador tenga datos
-          // suficientes en la posición 0. Sin esta espera, play()
-          // produce un micro-gap (ms de canción → silencio → canción)
-          // porque el buffer aún no está listo y el decoder tiene que
-          // alcanzar la posición nueva.
           audioEl.currentTime = 0;
           await new Promise<void>((resolve) => {
             let resolved = false;
@@ -582,11 +642,7 @@ function App() {
             };
             audioEl.addEventListener("seeked", check);
             audioEl.addEventListener("canplay", check);
-            // Comprobar inmediatamente por si ya está listo (p.ej. blob
-            // local donde el seek es instantáneo).
             check();
-            // Fallback: si el navegador nunca dispara los eventos (edge
-            // case con blob URLs), resolver después de 300 ms.
             window.setTimeout(done, 300);
           });
         } else {
@@ -605,22 +661,20 @@ function App() {
         syncPlaybackState();
       },
       onStarted: async () => {
+        if (isFfmpeg) return;
         const audioEl = audioRef.current;
         if (simRef.current.hasAudio && audioEl) {
-          // Asegurar que el AudioContext no fue suspendido por el
-          // navegador entre onPrepare y ahora.
           await initAudioGraph({
             forceMuteMonitor:
               isMuted || settingsRef.current.muteDuringRecord,
           });
-          // Iniciar reproducción. Gracias al pre-buffering en
-          // onPrepare, play() produce señal inmediatamente sin gap.
           await audioEl.play();
         }
         simRef.current.isPlaying = true;
         setIsPlaying(true);
       },
       onAfterStop: () => {
+        isDeterministicExportRef.current = false;
         if (simRef.current.hasAudio && audioRef.current) {
           audioRef.current.pause();
         }
@@ -632,6 +686,7 @@ function App() {
         }
         simRef.current.isPlaying = false;
         setIsPlaying(false);
+        syncPlaybackState();
       },
       showToast,
     });
@@ -696,8 +751,8 @@ function App() {
 
         <PreviewStage
           canvasRef={canvasRef}
-          width={width}
-          height={height}
+          width={settings.exportMime.startsWith("ffmpeg:") ? 1280 : width}
+          height={settings.exportMime.startsWith("ffmpeg:") ? 720 : height}
           isRecording={isRecording}
           currentTime={currentTime}
           duration={duration}

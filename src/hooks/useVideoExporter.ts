@@ -1,5 +1,13 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useRef, useState } from "react";
-import type { ExportFormatOption, ToastType } from "../types/studio";
+import type {
+  ExportFormatOption,
+  LyricCue,
+  OverlaySettings,
+  ToastType,
+} from "../types/studio";
+import { DEFAULT_LOGO_SVG } from "../utils/defaultLogo";
 import { sanitizeFilename } from "../utils/format";
 
 export interface StartRecordingParams {
@@ -10,8 +18,19 @@ export interface StartRecordingParams {
   bitrate: number;
   mimeType: string;
   formats: ExportFormatOption[];
-  title: string;
+  settings: OverlaySettings;
+  lyricsCues: LyricCue[];
   hasAudio: boolean;
+  audioFile: File | null;
+  logoFile: File | null;
+  bgImageFile: File | null;
+  bgVideoFile: File | null;
+  totalDurationSec: number;
+  onNativeProgress: (
+    progress: number,
+    currentTimeSec: number,
+    durationSec: number,
+  ) => void;
   getAudioTracks: () => Promise<MediaStreamTrack[]>;
   onPrepare: () => Promise<void>;
   onStarted: () => Promise<void>;
@@ -19,125 +38,325 @@ export interface StartRecordingParams {
   showToast: (message: string, type?: ToastType) => void;
 }
 
+interface ExportProgressEvent {
+  progress: number;
+  currentTime: number;
+  duration: number;
+}
+
+interface ExportFinishedEvent {
+  success: boolean;
+  cancelled: boolean;
+  outputPath?: string;
+  error?: string;
+}
+
+async function saveFileToTemp(file: File): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "bin";
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return invoke<string>("save_temp_file", bytes, {
+    headers: { "x-file-ext": ext },
+  });
+}
+
 /**
- * Encapsula la grabación y exportación del canvas + audio mediante MediaRecorder.
+ * Encapsula la exportación nativa en Rust + FFmpeg (sin leer frames del canvas)
+ * y fallback a MediaRecorder cuando FFmpeg no está disponible.
  */
 export function useVideoExporter() {
   const [isRecording, setIsRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const cancelFlagRef = useRef(false);
+  const nativeRunningRef = useRef(false);
+  const unlistenRef = useRef<UnlistenFn[]>([]);
 
-  const startRecording = useCallback(async (params: StartRecordingParams) => {
-    if (recorderRef.current && recorderRef.current.state !== "inactive") return;
+  const cleanupListeners = useCallback(() => {
+    unlistenRef.current.forEach((unlisten) => unlisten());
+    unlistenRef.current = [];
+  }, []);
 
-    if (typeof MediaRecorder === "undefined") {
-      params.showToast(
-        "Tu navegador no soporta MediaRecorder para exportar video.",
-        "error",
-      );
-      return;
-    }
-
-    try {
-      cancelFlagRef.current = false;
-      chunksRef.current = [];
+  const runNativeExport = useCallback(
+    async (params: StartRecordingParams) => {
+      nativeRunningRef.current = true;
       setIsRecording(true);
 
-      await params.onPrepare();
+      try {
+        await params.onPrepare();
 
-      const canvasStream = params.canvas.captureStream(params.fps);
-      const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+        const [audioPath, logoPath, bgMediaPath] = await Promise.all([
+          params.hasAudio && params.audioFile
+            ? saveFileToTemp(params.audioFile)
+            : Promise.resolve(null),
+          params.logoFile
+            ? saveFileToTemp(params.logoFile)
+            : Promise.resolve(null),
+          params.settings.bgMode === "image" && params.bgImageFile
+            ? saveFileToTemp(params.bgImageFile)
+            : params.settings.bgMode === "video" && params.bgVideoFile
+              ? saveFileToTemp(params.bgVideoFile)
+              : Promise.resolve(null),
+        ]);
 
-      if (params.hasAudio) {
-        const audioTracks = await params.getAudioTracks();
-        if (audioTracks.length > 0) {
-          tracks.push(...audioTracks);
+        const unlistenProgress = await listen<ExportProgressEvent>(
+          "export-progress",
+          (ev) => {
+            params.onNativeProgress(
+              ev.payload.progress,
+              ev.payload.currentTime,
+              ev.payload.duration,
+            );
+          },
+        );
+
+        const finishedPromise = new Promise<ExportFinishedEvent>((resolve) => {
+          void listen<ExportFinishedEvent>("export-finished", (ev) => {
+            resolve(ev.payload);
+          }).then((unlisten) => {
+            unlistenRef.current.push(unlisten);
+          });
+        });
+
+        unlistenRef.current.push(unlistenProgress);
+
+        const s = params.settings;
+        const formatKey = params.mimeType.replace("ffmpeg:", "") || "mp4";
+        if (s.bgMode === "transparent" && formatKey === "mp4") {
+          params.showToast(
+            "Aviso: MP4 no soporta canal alfa; usa WebM VP9/VP8 para conservar transparencia.",
+            "warning",
+          );
         }
+        const safeTitle = sanitizeFilename(s.title);
+        const outputName = `${safeTitle}_${params.height}p_${params.fps}fps`;
+
+        const encoder = await invoke<string>("start_native_export", {
+          config: {
+            width: params.width,
+            height: params.height,
+            fps: params.fps,
+            bitrate: params.bitrate,
+            format: formatKey,
+            outputName,
+            durationSec: Math.max(0.1, params.totalDurationSec),
+            bgMode: s.bgMode,
+            bgColor: s.bgColor,
+            bgDarken: s.bgDarken,
+            bgBlur: s.bgBlur,
+            bgMediaPath,
+            audioPath,
+            logoPath,
+            defaultLogoSvg: DEFAULT_LOGO_SVG,
+            overlay: {
+              width: params.width,
+              height: params.height,
+              overlayCorner: s.overlayCorner,
+              marginX: s.marginX,
+              marginY: s.marginY,
+              overlayScale: s.overlayScale,
+              logoScale: s.logoScale,
+              logoCircleBg: s.logoCircleBg,
+              logoCircleColor: s.logoCircleColor,
+              logoCircleOpacity: s.logoCircleOpacity,
+              logoCircleRadiusScale: s.logoCircleRadiusScale,
+              ringRotateEnabled: s.ringRotateEnabled,
+              ringRotateSpeed: s.ringRotateSpeed,
+              ringRotateDir: s.ringRotateDir,
+              ringStartAngle: s.ringStartAngle,
+              ringRadius: s.ringRadius,
+              ringWidth: s.ringWidth,
+              ringColor: s.ringColor,
+              ringCap: s.ringCap,
+              trackOpacity: s.trackOpacity,
+              ringShadow: s.ringShadow,
+              title: s.title,
+              artist: s.artist,
+              fontFamily: s.fontFamily,
+              textColor: s.textColor,
+              titleSize: s.titleSize,
+              artistSize: s.artistSize,
+              textGap: s.textGap,
+              textShadow: s.textShadow,
+            },
+            lyricsEnabled: s.lyricsEnabled,
+            lyricsCues: params.lyricsCues,
+            lyricsConfig: {
+              width: params.width,
+              height: params.height,
+              fontFamily: s.lyricsFont,
+              color: s.lyricsColor,
+              size: s.lyricsSize,
+              posY: s.lyricsPosY,
+              anim: s.lyricsAnim,
+              fadeDur: s.lyricsFadeDur,
+              offset: s.lyricsOffset,
+              uppercase: s.lyricsUppercase,
+              shadow: s.lyricsShadow,
+              stroke: s.lyricsStroke,
+            },
+          },
+        });
+
+        params.showToast(
+          `Exportando nativo ${params.width}×${params.height} @ ${params.fps} FPS (${encoder})...`,
+          "info",
+        );
+
+        const result = await finishedPromise;
+        if (result.cancelled) {
+          params.showToast("Exportación cancelada.", "warning");
+        } else if (result.success && result.outputPath) {
+          params.onNativeProgress(
+            1,
+            params.totalDurationSec,
+            params.totalDurationSec,
+          );
+          params.showToast(
+            `¡Video exportado! Guardado en: ${result.outputPath}`,
+            "success",
+          );
+        } else {
+          params.showToast(
+            result.error || "Error durante la exportación nativa.",
+            "error",
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("Error en exportación nativa:", err);
+        params.showToast("Error al exportar: " + msg, "error");
+      } finally {
+        cleanupListeners();
+        nativeRunningRef.current = false;
+        setIsRecording(false);
+        params.onAfterStop();
+      }
+    },
+    [cleanupListeners],
+  );
+
+  const startRecording = useCallback(
+    async (params: StartRecordingParams) => {
+      if (nativeRunningRef.current) return;
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        return;
       }
 
-      const combinedStream = new MediaStream(tracks);
-      const recorderOptions: MediaRecorderOptions = {
-        videoBitsPerSecond: params.bitrate,
-      };
-      if (params.mimeType) {
-        recorderOptions.mimeType = params.mimeType;
+      if (params.mimeType.startsWith("ffmpeg:")) {
+        await runNativeExport(params);
+        return;
       }
 
-      const recorder = new MediaRecorder(combinedStream, recorderOptions);
-      recorderRef.current = recorder;
+      if (typeof MediaRecorder === "undefined") {
+        params.showToast(
+          "Tu navegador no soporta MediaRecorder para exportar video.",
+          "error",
+        );
+        return;
+      }
 
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          chunksRef.current.push(e.data);
+      try {
+        cancelFlagRef.current = false;
+        chunksRef.current = [];
+        setIsRecording(true);
+
+        await params.onPrepare();
+
+        const canvasStream = params.canvas.captureStream(params.fps);
+        const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+        if (params.hasAudio) {
+          const audioTracks = await params.getAudioTracks();
+          if (audioTracks.length > 0) {
+            tracks.push(...audioTracks);
+          }
         }
-      };
 
-      recorder.onstop = () => {
-        const wasCancelled = cancelFlagRef.current;
+        const combinedStream = new MediaStream(tracks);
+        const recorderOptions: MediaRecorderOptions = {
+          videoBitsPerSecond: params.bitrate,
+        };
+        if (params.mimeType) {
+          recorderOptions.mimeType = params.mimeType;
+        }
+
+        const recorder = new MediaRecorder(combinedStream, recorderOptions);
+        recorderRef.current = recorder;
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            chunksRef.current.push(e.data);
+          }
+        };
+
+        recorder.onstop = () => {
+          const wasCancelled = cancelFlagRef.current;
+          recorderRef.current = null;
+          setIsRecording(false);
+          params.onAfterStop();
+
+          if (wasCancelled) {
+            params.showToast("Grabación cancelada.", "warning");
+            return;
+          }
+
+          if (chunksRef.current.length === 0) {
+            params.showToast("No se capturaron datos de video.", "error");
+            return;
+          }
+
+          const matchedFormat = params.formats.find(
+            (f) => f.mime === params.mimeType,
+          );
+          const ext = matchedFormat?.ext || "webm";
+          const blobType = params.mimeType || `video/${ext}`;
+          const blob = new Blob(chunksRef.current, { type: blobType });
+          const downloadUrl = URL.createObjectURL(blob);
+
+          const safeTitle = sanitizeFilename(params.settings.title);
+          const a = document.createElement("a");
+          a.href = downloadUrl;
+          a.download = `${safeTitle}_${params.height}p_${params.fps}fps.${ext}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+
+          window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+          params.showToast(
+            `¡Video exportado con éxito en ${params.width}×${params.height}!`,
+            "success",
+          );
+        };
+
+        recorder.start(250);
+        await params.onStarted();
+
+        params.showToast(
+          `Grabando en ${params.width}×${params.height} a ${params.fps} FPS... Mantén esta ventana activa.`,
+          "info",
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("Error al iniciar la grabación:", err);
+        if (recorderRef.current && recorderRef.current.state !== "inactive") {
+          cancelFlagRef.current = true;
+          recorderRef.current.stop();
+        }
         recorderRef.current = null;
         setIsRecording(false);
         params.onAfterStop();
-
-        if (wasCancelled) {
-          params.showToast("Grabación cancelada.", "warning");
-          return;
-        }
-
-        if (chunksRef.current.length === 0) {
-          params.showToast("No se capturaron datos de video.", "error");
-          return;
-        }
-
-        const matchedFormat = params.formats.find(
-          (f) => f.mime === params.mimeType,
-        );
-        const ext = matchedFormat?.ext || "webm";
-        const blobType = params.mimeType || `video/${ext}`;
-        const blob = new Blob(chunksRef.current, { type: blobType });
-        const downloadUrl = URL.createObjectURL(blob);
-
-        const safeTitle = sanitizeFilename(params.title);
-        const a = document.createElement("a");
-        a.href = downloadUrl;
-        a.download = `${safeTitle}_${params.height}p_${params.fps}fps.${ext}`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-
-        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
-        params.showToast(
-          `¡Video exportado con éxito en ${params.width}×${params.height}!`,
-          "success",
-        );
-      };
-
-      // Arrancar el recorder primero para capturar el audio desde el
-      // inicio exacto de la canción. El audio debe haber sido
-      // pre-bufferizado en onPrepare (seeked + canplay) para que
-      // play() empiece a producir señal de forma instantánea, sin gap.
-      recorder.start(250);
-      await params.onStarted();
-
-      params.showToast(
-        `Grabando en ${params.width}×${params.height} a ${params.fps} FPS... Mantén esta ventana activa.`,
-        "info",
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("Error al iniciar la grabación:", err);
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        cancelFlagRef.current = true;
-        recorderRef.current.stop();
+        params.showToast("Error al iniciar la grabación: " + msg, "error");
       }
-      recorderRef.current = null;
-      setIsRecording(false);
-      params.onAfterStop();
-      params.showToast("Error al iniciar la grabación: " + msg, "error");
-    }
-  }, []);
+    },
+    [runNativeExport],
+  );
 
   const stopRecording = useCallback((cancel = false) => {
+    if (nativeRunningRef.current) {
+      void invoke("stop_native_export", { cancel });
+      return;
+    }
+
     const recorder = recorderRef.current;
     if (!recorder) return;
     cancelFlagRef.current = cancel;
