@@ -18,29 +18,26 @@ export function Header({
   return (
     <header className="flex items-center justify-between px-4 py-3 bg-studio-panel border-b border-studio-border shrink-0 z-20">
       <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+        <div className="w-9 h-9 rounded-xl bg-studio-bg border border-indigo-500/35 flex items-center justify-center shadow-lg shadow-indigo-500/20">
           <svg
-            className="w-5 h-5 text-white"
-            viewBox="0 0 24 24"
+            className="w-6 h-6"
+            viewBox="0 0 256 256"
             fill="none"
-            stroke="currentColor"
-            strokeWidth="2.3"
-            strokeLinecap="round"
+            aria-label="Diplodocus"
           >
-            <path d="M12 3a9 9 0 1 1-6.36 2.64" />
-            <polygon
-              points="10 8.5 16 12 10 15.5 10 8.5"
-              fill="currentColor"
-              stroke="none"
+            <path
+              fill="#FFFFFF"
+              d="M 43.5 67.5 A 94 94 0 1 0 204 134 L 204 82 C 204 72 208 66 218 66 L 222 66 A 18 18 0 0 0 222 30 L 196 30 A 28 28 0 0 0 168 58 L 168 134 A 58 58 0 1 1 69.0 93.0 A 18 18 0 1 0 43.5 67.5 Z"
             />
+            <circle cx="110" cy="134" r="24" fill="#22D3EE" />
           </svg>
         </div>
         <div>
           <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">
-            Overlay Studio 1:1
+            Diplodocus
           </h1>
           <p className="text-[11px] text-slate-400 hidden sm:block">
-            Generador de animaciones musicales en 1080p / 4K
+            Overlay Studio 1:1 · Animador Musical 1080p / 4K
           </p>
         </div>
       </div>
