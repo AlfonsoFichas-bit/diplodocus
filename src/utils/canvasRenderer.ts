@@ -65,6 +65,72 @@ function drawCoverMedia(
   }
 }
 
+export interface OverlayLayout {
+  resScale: number;
+  totalScale: number;
+  r: number;
+  lineW: number;
+  cx: number;
+  cy: number;
+  textX: number;
+  textAlign: CanvasTextAlign;
+}
+
+/**
+ * Calcula las coordenadas del anillo y los datos de la canción según la esquina elegida.
+ */
+export function computeOverlayLayout(
+  width: number,
+  height: number,
+  settings: Pick<
+    OverlaySettings,
+    | "overlayCorner"
+    | "marginX"
+    | "marginY"
+    | "overlayScale"
+    | "ringRadius"
+    | "ringWidth"
+    | "textGap"
+  >,
+): OverlayLayout {
+  const resScale = width / 1920;
+  const totalScale = resScale * settings.overlayScale;
+
+  const r = settings.ringRadius * totalScale;
+  const lineW = settings.ringWidth * totalScale;
+  const outerOffsetX = settings.marginX * resScale + r + lineW / 2;
+  const outerOffsetY = settings.marginY * resScale + r + lineW / 2;
+  const gapPx = settings.textGap * totalScale;
+
+  if (settings.overlayCorner === "bottom-right") {
+    const cx = width - outerOffsetX;
+    const cy = height - outerOffsetY;
+    return {
+      resScale,
+      totalScale,
+      r,
+      lineW,
+      cx,
+      cy,
+      textX: cx - r - lineW / 2 - gapPx,
+      textAlign: "right",
+    };
+  }
+
+  const cx = outerOffsetX;
+  const cy = outerOffsetY;
+  return {
+    resScale,
+    totalScale,
+    r,
+    lineW,
+    cx,
+    cy,
+    textX: cx + r + lineW / 2 + gapPx,
+    textAlign: "left",
+  };
+}
+
 /**
  * Motor puro de renderizado 2D del overlay musical (base de referencia 1920x1080).
  */
@@ -125,14 +191,9 @@ export function renderOverlayFrame(
     }
   }
 
-  // --- B. ESCALA PROPORCIONAL 1:1 (BASE 1920x1080) ---
-  const resScale = width / 1920;
-  const totalScale = resScale * settings.overlayScale;
-
-  const r = settings.ringRadius * totalScale;
-  const lineW = settings.ringWidth * totalScale;
-  const cx = settings.marginX * resScale + r + lineW / 2;
-  const cy = settings.marginY * resScale + r + lineW / 2;
+  // --- B. ESCALA PROPORCIONAL 1:1 (BASE 1920x1080) Y ESQUINA ---
+  const { resScale, totalScale, r, lineW, cx, cy, textX, textAlign } =
+    computeOverlayLayout(width, height, settings);
 
   // --- C. FONDO CIRCULAR OPCIONAL DETRÁS DEL LOGO ---
   if (settings.logoCircleBg) {
@@ -204,15 +265,14 @@ export function renderOverlayFrame(
     ctx.restore();
   }
 
-  // --- G. DATOS DE LA CANCIÓN A LA DERECHA DEL ANILLO ---
-  const textX = cx + r + lineW / 2 + settings.textGap * totalScale;
+  // --- G. DATOS DE LA CANCIÓN JUNTO AL ANILLO ---
   const titlePx = settings.titleSize * totalScale;
   const artistPx = settings.artistSize * totalScale;
   const lineSpacing = 8 * totalScale;
 
   ctx.save();
   ctx.fillStyle = settings.textColor;
-  ctx.textAlign = "left";
+  ctx.textAlign = textAlign;
   ctx.textBaseline = "middle";
 
   if (settings.textShadow) {

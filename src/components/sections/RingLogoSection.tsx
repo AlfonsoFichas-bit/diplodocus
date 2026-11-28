@@ -1,4 +1,5 @@
 import type {
+  OverlayCorner,
   OverlaySettings,
   RingCap,
   RingRotateDir,
@@ -18,6 +19,11 @@ interface RingLogoSectionProps {
   ) => void;
   onBpmAdjust: (nextBpm: number) => void;
 }
+
+const OVERLAY_CORNERS: { id: OverlayCorner; label: string }[] = [
+  { id: "top-left", label: "Sup. Izquierda" },
+  { id: "bottom-right", label: "Inf. Derecha" },
+];
 
 export function RingLogoSection({
   settings,
@@ -46,7 +52,32 @@ export function RingLogoSection({
         </svg>
       }
     >
-      {/* Posición y Escala General */}
+      {/* Posición (Esquina) y Escala General */}
+      <div>
+        <label className="block text-slate-300 mb-1.5">
+          Posición en pantalla (Anillo y Texto)
+        </label>
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-studio-bg border border-studio-border">
+          {OVERLAY_CORNERS.map((corner) => {
+            const active = settings.overlayCorner === corner.id;
+            return (
+              <button
+                key={corner.id}
+                type="button"
+                onClick={() => onUpdate("overlayCorner", corner.id)}
+                className={`py-1.5 px-2 rounded-lg transition text-xs ${
+                  active
+                    ? "font-semibold bg-indigo-600 text-white"
+                    : "font-medium text-slate-400 hover:text-white"
+                }`}
+              >
+                {corner.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="grid grid-cols-2 gap-3">
         <SliderField
           label="Margen X"

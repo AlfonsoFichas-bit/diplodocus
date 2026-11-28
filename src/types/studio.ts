@@ -5,6 +5,7 @@ export type ResolutionOption = 720 | 1080 | 2160;
 export type FpsOption = 30 | 60;
 export type ToastType = "info" | "success" | "error" | "warning";
 export type LyricsAnim = "fade" | "fade-zoom" | "fade-slide" | "none";
+export type OverlayCorner = "top-left" | "bottom-right";
 
 export interface LyricCue {
   start: number;
@@ -33,6 +34,7 @@ export interface OverlaySettings {
   muteDuringRecord: boolean;
 
   // Posición y escala general (normalizadas a 1920x1080)
+  overlayCorner: OverlayCorner;
   marginX: number;
   marginY: number;
   overlayScale: number;
@@ -104,6 +106,7 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   exportMime: "",
   muteDuringRecord: false,
 
+  overlayCorner: "top-left",
   marginX: 48,
   marginY: 42,
   overlayScale: 1.0,
