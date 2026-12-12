@@ -107,6 +107,31 @@ body {
   overflow-x: hidden;
 }
 
+/* Fuerza controles nativos (comboboxes, checkbox, scrollbars, etc.) en oscuro */
+html {
+  color-scheme: dark;
+}
+
+/* Comboboxes y sus listas desplegables legibles en modo oscuro */
+select {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: #12151e;
+  color: #f1f5f9;
+}
+
+select option:checked {
+  background-color: #6366f1;
+  color: #ffffff;
+}
+
+select option:disabled {
+  color: #64748b;
+}
+
 /* Cuadrícula de ajedrez para previsualizar fondo transparente */
 .checkerboard-bg {
   background-color: #1a1d26;

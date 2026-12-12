@@ -12,11 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "Overlay Studio 1:1 — Diplodocus",
+        "title": "Diplodocus",
         "width": 1360,
         "height": 840,
         "minWidth": 960,
-        "minHeight": 640
+        "minHeight": 640,
+        "theme": "Dark"
       }
     ],
     "security": {
