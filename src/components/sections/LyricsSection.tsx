@@ -227,7 +227,7 @@ export function LyricsSection({
               className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-500"
             >
               <optgroup label="Estudio (Locales)">
-                <option value="Permanent Marker">Brush 1:1 (Marker)</option>
+                <option value="Permanent Marker">Brush (Marker)</option>
                 <option value="Sedgwick Ave">Manuscrita (Brush)</option>
                 <option value="Montserrat">Montserrat Bold</option>
                 <option value="Oswald">Oswald Condensada</option>
@@ -301,7 +301,7 @@ export function LyricsSection({
               }
               className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-500"
             >
-              <option value="fade">Fade suave (1:1)</option>
+              <option value="fade">Fade suave</option>
               <option value="fade-zoom">Fade + Zoom</option>
               <option value="fade-slide">Fade + Deslizar</option>
               <option value="none">Instantáneo</option>

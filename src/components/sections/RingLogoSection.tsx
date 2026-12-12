@@ -363,7 +363,7 @@ export function RingLogoSection({
             className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
           >
             <option value="round">Redondeados</option>
-            <option value="butt">Planos (1:1)</option>
+            <option value="butt">Planos</option>
           </select>
         </div>
       </div>

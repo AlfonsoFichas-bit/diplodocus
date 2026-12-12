@@ -38,7 +38,7 @@ export const Header = memo(function Header({
             Diplodocus
           </h1>
           <p className="text-[11px] text-slate-400 hidden sm:block">
-            Overlay Studio 1:1 · Animador Musical 1080p / 4K
+            Animador Musical 1080p / 4K
           </p>
         </div>
       </div>

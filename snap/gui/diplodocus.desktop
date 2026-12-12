@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Diplodocus
+GenericName=Overlay Studio
+Comment=Overlay Studio 1:1 — Animador Musical y Lyric Video
+Exec=diplodocus
+Icon=diplodocus
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=tauri;lyrics;subtitle;overlay;video;music;
+StartupWMClass=diplodocus

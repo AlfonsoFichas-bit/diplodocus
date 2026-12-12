@@ -1,0 +1,108 @@
+name: diplodocus
+title: Diplodocus
+version: 0.1.0
+summary: Overlay Studio 1:1 — Animador Musical y Lyric Video
+description: |
+  Diplodocus es una aplicación de escritorio construida con Tauri v2, React y
+  TypeScript para generar overlays musicales animados y lyric videos
+  sincronizados con precisión de cuadro. Incluye exportación nativa con
+  FFmpeg (MP4 / WebM con canal alfa) y letras sincronizadas desde .SRT/.VTT.
+icon: snap/gui/icon.png
+website: https://github.com/AlfonsoFichas-bit/diplodocus
+source-code: https://github.com/AlfonsoFichas-bit/diplodocus
+issues: https://github.com/AlfonsoFichas-bit/diplodocus/issues
+
+base: core24
+confinement: strict
+grade: stable
+
+platforms:
+  amd64:
+
+apps:
+  diplodocus:
+    extensions:
+      - gnome
+    command: $SNAP/bin/diplodocus
+    environment:
+      # Fuerza XWayland, más estable para WebViewGTK/Tauri.
+      DISABLE_WAYLAND: "1"
+      # Evita fallos de renderizado WebKitGTK con DMABUF en algunos GPUs.
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+      # FFmpeg (stage-package) se instala en $SNAP/usr/bin, que no está en PATH.
+      PATH: "$SNAP/usr/bin:$PATH"
+    plugs:
+      - audio-playback
+      - home
+
+parts:
+  # plugin nil (no rust): en Launchpad no se pueden instalar build-snaps como
+  # `rustup`, que es lo que el plugin rust pide. Aquí la toolchain se
+  # aprovisiona dentro del propio build con rustup y no se primea en el snap.
+  diplodocus:
+    plugin: nil
+    source: .
+    build-packages:
+      - curl
+      - gcc
+      - git
+      - unzip
+      - libwebkit2gtk-4.1-dev
+      - libjavascriptcoregtk-4.1-dev
+      - libayatana-appindicator3-dev
+      - librsvg2-dev
+      - libgtk-3-dev
+      - libsoup-3.0-dev
+      - libssl-dev
+      - pkg-config
+    override-build: |
+      set -eu
+      # --- Rust: usa el del sistema si es >= 1.85 (edition 2024); si no, rustup local.
+      rust_ok=0
+      if command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
+        rv=$(rustc --version | awk '{print $2}')
+        if [ "$(printf '1.85\n%s\n' "$rv" | sort -V | head -n 1)" = "1.85" ]; then
+          rust_ok=1
+        fi
+      fi
+      if [ "$rust_ok" != 1 ]; then
+        export RUSTUP_HOME="$SNAPCRAFT_PART_BUILD/.rustup"
+        export CARGO_HOME="$SNAPCRAFT_PART_BUILD/.cargo"
+        if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
+        fi
+        export PATH="$CARGO_HOME/bin:$PATH"
+      fi
+      # --- Bun: usa el del sistema si existe; si no, instálalo en el build.
+      export PATH="$HOME/.bun/bin:$PATH"
+      if ! command -v bun >/dev/null 2>&1; then
+        curl -fsSL https://bun.sh/install | bash
+        export PATH="$HOME/.bun/bin:$PATH"
+      fi
+      # La copia de la fuente puede traer artefactos del host; se reconstruye limpio.
+      rm -rf src-tauri/target node_modules dist
+      bun install --frozen-lockfile
+      bun run build
+      cargo build --release --manifest-path src-tauri/Cargo.toml
+      install -D -m 0755 src-tauri/target/release/diplodocus "$SNAPCRAFT_PART_INSTALL/bin/diplodocus"
+      # Tauri busca los recursos en $SNAP/lib/diplodocus (resource_dir en Linux).
+      install -D -d "$SNAPCRAFT_PART_INSTALL/lib/diplodocus/fonts"
+      cp -r public/fonts/. "$SNAPCRAFT_PART_INSTALL/lib/diplodocus/fonts/"
+    # Runtimes que la app necesita en ejecución:
+    # - WebKitGTK 4.1 (WebView de Tauri v2 en Ubuntu 24.04)
+    # - FFmpeg (exportación nativa MP4/WebM)
+    # - GStreamer (audio/video dentro del WebView: appsink, autoaudiosink, etc.)
+    stage-packages:
+      - ffmpeg
+      - gstreamer1.0-plugins-base
+      - gstreamer1.0-plugins-good
+      - gstreamer1.0-plugins-bad
+      - gstreamer1.0-tools
+      - libgstreamer1.0-0
+      - libwebkit2gtk-4.1-0
+      - libjavascriptcoregtk-4.1-0
+    prime:
+      - "*"
+      - "-usr/share/doc/*"
+      - "-usr/share/man/*"
+      - "-usr/share/gtk-doc/*"
