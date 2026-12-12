@@ -1,5 +1,4 @@
 import type { LyricCue, OverlaySettings } from "../types/studio";
-import { resolveLyricTime } from "./exportTiming";
 
 export interface RenderFrameParams {
   width: number;
@@ -12,11 +11,6 @@ export interface RenderFrameParams {
   lyricsCues: LyricCue[];
   progress: number;
   currentTimeSec: number;
-  /**
-   * Adelanto adicional de subtítulos, usado únicamente al exportar por el
-   * fallback MediaRecorder. La vista previa debe dejarlo en 0.
-   */
-  lyricLeadSec?: number;
 }
 
 /**
@@ -234,7 +228,8 @@ export interface OverlayLayout {
 }
 
 /**
- * Calcula las coordenadas del anillo y los datos de la canción según la esquina elegida.
+ * Calcula las coordenadas del anillo y los datos de la canción según la esquina elegida
+ * y los elementos visibles (logo, anillo y datos de la canción).
  */
 export function computeOverlayLayout(
   width: number,
@@ -248,15 +243,74 @@ export function computeOverlayLayout(
     | "ringRadius"
     | "ringWidth"
     | "textGap"
-  >,
+  > &
+    Partial<
+      Pick<
+        OverlaySettings,
+        "showLogo" | "showRing" | "title" | "artist" | "titleSize" | "artistSize"
+      >
+    >,
 ): OverlayLayout {
   const resScale = width / 1920;
   const totalScale = resScale * settings.overlayScale;
+  const showLogo = settings.showLogo ?? true;
+  const showRing = settings.showRing ?? true;
+  const hasBadge = showLogo || showRing;
 
   const r = settings.ringRadius * totalScale;
   const lineW = settings.ringWidth * totalScale;
-  const outerOffsetX = settings.marginX * resScale + r + lineW / 2;
-  const outerOffsetY = settings.marginY * resScale + r + lineW / 2;
+
+  if (!hasBadge) {
+    const titlePx = (settings.titleSize ?? 40) * totalScale;
+    const artistPx = (settings.artistSize ?? 30) * totalScale;
+    const lineSpacing = 8 * totalScale;
+    const hasTitle = (settings.title ?? "").trim().length > 0;
+    const hasArtist = (settings.artist ?? "").trim().length > 0;
+
+    let textHalfH = 0;
+    if (hasTitle && hasArtist) {
+      textHalfH = (titlePx + artistPx + lineSpacing) / 2;
+    } else if (hasTitle) {
+      textHalfH = titlePx / 2;
+    } else if (hasArtist) {
+      textHalfH = artistPx / 2;
+    }
+
+    const marginXPx = settings.marginX * resScale;
+    const marginYPx = settings.marginY * resScale;
+
+    if (settings.overlayCorner === "bottom-right") {
+      const textX = width - marginXPx;
+      const cy = height - marginYPx - textHalfH;
+      return {
+        resScale,
+        totalScale,
+        r,
+        lineW,
+        cx: textX,
+        cy,
+        textX,
+        textAlign: "right",
+      };
+    }
+
+    const textX = marginXPx;
+    const cy = marginYPx + textHalfH;
+    return {
+      resScale,
+      totalScale,
+      r,
+      lineW,
+      cx: textX,
+      cy,
+      textX,
+      textAlign: "left",
+    };
+  }
+
+  const badgeHalfStroke = showRing ? lineW / 2 : 0;
+  const outerOffsetX = settings.marginX * resScale + r + badgeHalfStroke;
+  const outerOffsetY = settings.marginY * resScale + r + badgeHalfStroke;
   const gapPx = settings.textGap * totalScale;
 
   if (settings.overlayCorner === "bottom-right") {
@@ -269,7 +323,7 @@ export function computeOverlayLayout(
       lineW,
       cx,
       cy,
-      textX: cx - r - lineW / 2 - gapPx,
+      textX: cx - r - badgeHalfStroke - gapPx,
       textAlign: "right",
     };
   }
@@ -283,7 +337,7 @@ export function computeOverlayLayout(
     lineW,
     cx,
     cy,
-    textX: cx + r + lineW / 2 + gapPx,
+    textX: cx + r + badgeHalfStroke + gapPx,
     textAlign: "left",
   };
 }
@@ -306,7 +360,6 @@ export function renderOverlayFrame(
     lyricsCues,
     progress,
     currentTimeSec,
-    lyricLeadSec = 0,
   } = params;
 
   ctx.clearRect(0, 0, width, height);
@@ -352,7 +405,7 @@ export function renderOverlayFrame(
     computeOverlayLayout(width, height, settings);
 
   // --- C. FONDO CIRCULAR OPCIONAL DETRÁS DEL LOGO ---
-  if (settings.logoCircleBg) {
+  if (settings.showLogo && settings.logoCircleBg) {
     ctx.save();
     ctx.globalAlpha = settings.logoCircleOpacity;
     ctx.beginPath();
@@ -364,7 +417,7 @@ export function renderOverlayFrame(
   }
 
   // --- D. LOGO CENTRAL ADAPTABLE ---
-  if (logoImg && logoImg.naturalWidth > 0) {
+  if (settings.showLogo && logoImg && logoImg.naturalWidth > 0) {
     const maxBox = r * 2 * settings.logoScale;
     const imgW = logoImg.naturalWidth;
     const imgH = logoImg.naturalHeight;
@@ -385,7 +438,7 @@ export function renderOverlayFrame(
   }
 
   // --- E. ANILLO GUÍA TENUE OPCIONAL (TRACK) ---
-  if (settings.trackOpacity > 0) {
+  if (settings.showRing && settings.trackOpacity > 0) {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -397,78 +450,82 @@ export function renderOverlayFrame(
   }
 
   // --- F. ANILLO DE PROGRESO CIRCULAR CON ROTACIÓN CONTINUA ---
-  const clampedProgress = Math.max(0, Math.min(1, progress));
-  if (clampedProgress > 0.0005) {
-    const baseAngleRad = (settings.ringStartAngle * Math.PI) / 180;
-    const orbitRad = settings.ringRotateEnabled
-      ? (currentTimeSec *
-          settings.ringRotateSpeed *
-          settings.ringRotateDir *
-          Math.PI) /
-        180
-      : 0;
+  if (settings.showRing) {
+    const clampedProgress = Math.max(0, Math.min(1, progress));
+    if (clampedProgress > 0.0005) {
+      const baseAngleRad = (settings.ringStartAngle * Math.PI) / 180;
+      const orbitRad = settings.ringRotateEnabled
+        ? (currentTimeSec *
+            settings.ringRotateSpeed *
+            settings.ringRotateDir *
+            Math.PI) /
+          180
+        : 0;
 
-    const startAngle = baseAngleRad + orbitRad;
-    const endAngle = startAngle + clampedProgress * Math.PI * 2;
+      const startAngle = baseAngleRad + orbitRad;
+      const endAngle = startAngle + clampedProgress * Math.PI * 2;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, endAngle, false);
-    ctx.strokeStyle = settings.ringColor;
-    ctx.lineWidth = lineW;
-    ctx.lineCap = settings.ringCap;
-    if (settings.ringShadow) {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.48)";
-      ctx.shadowBlur = 8 * totalScale;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startAngle, endAngle, false);
+      ctx.strokeStyle = settings.ringColor;
+      ctx.lineWidth = lineW;
+      ctx.lineCap = settings.ringCap;
+      if (settings.ringShadow) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.48)";
+        ctx.shadowBlur = 8 * totalScale;
+      }
+      ctx.stroke();
+      ctx.restore();
     }
-    ctx.stroke();
-    ctx.restore();
   }
 
   // --- G. DATOS DE LA CANCIÓN JUNTO AL ANILLO ---
-  const titlePx = settings.titleSize * totalScale;
-  const artistPx = settings.artistSize * totalScale;
-  const lineSpacing = 8 * totalScale;
+  if (settings.showSongInfo) {
+    const titlePx = settings.titleSize * totalScale;
+    const artistPx = settings.artistSize * totalScale;
+    const lineSpacing = 8 * totalScale;
 
-  ctx.save();
-  ctx.fillStyle = settings.textColor;
-  ctx.textAlign = textAlign;
-  ctx.textBaseline = "middle";
+    ctx.save();
+    ctx.fillStyle = settings.textColor;
+    ctx.textAlign = textAlign;
+    ctx.textBaseline = "middle";
 
-  if (settings.textShadow) {
-    ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
-    ctx.shadowBlur = 12 * totalScale;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 2 * totalScale;
+    if (settings.textShadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = 12 * totalScale;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2 * totalScale;
+    }
+
+    const hasTitle = settings.title.trim().length > 0;
+    const hasArtist = settings.artist.trim().length > 0;
+
+    const cssFont =
+      settings.fontFamily === "system-ui"
+        ? "system-ui, sans-serif"
+        : `"${settings.fontFamily}", sans-serif`;
+
+    if (hasTitle && hasArtist) {
+      const totalTextHeight = titlePx + artistPx + lineSpacing;
+      const titleY = cy - totalTextHeight / 2 + titlePx / 2;
+      const artistY = cy + totalTextHeight / 2 - artistPx / 2;
+
+      ctx.font = `700 ${titlePx}px ${cssFont}`;
+      ctx.fillText(settings.title, textX, titleY);
+
+      ctx.font = `400 ${artistPx}px ${cssFont}`;
+      ctx.globalAlpha = 0.92;
+      ctx.fillText(settings.artist, textX, artistY);
+    } else if (hasTitle) {
+      ctx.font = `700 ${titlePx}px ${cssFont}`;
+      ctx.fillText(settings.title, textX, cy);
+    } else if (hasArtist) {
+      ctx.font = `400 ${artistPx}px ${cssFont}`;
+      ctx.fillText(settings.artist, textX, cy);
+    }
+    ctx.restore();
   }
-
-  const hasTitle = settings.title.trim().length > 0;
-  const hasArtist = settings.artist.trim().length > 0;
-
-  const cssFont =
-    settings.fontFamily === "system-ui"
-      ? "system-ui, sans-serif"
-      : `"${settings.fontFamily}", sans-serif`;
-
-  if (hasTitle && hasArtist) {
-    const totalTextHeight = titlePx + artistPx + lineSpacing;
-    const titleY = cy - totalTextHeight / 2 + titlePx / 2;
-    const artistY = cy + totalTextHeight / 2 - artistPx / 2;
-
-    ctx.font = `700 ${titlePx}px ${cssFont}`;
-    ctx.fillText(settings.title, textX, titleY);
-
-    ctx.font = `400 ${artistPx}px ${cssFont}`;
-    ctx.globalAlpha = 0.92;
-    ctx.fillText(settings.artist, textX, artistY);
-  } else if (hasTitle) {
-    ctx.font = `700 ${titlePx}px ${cssFont}`;
-    ctx.fillText(settings.title, textX, cy);
-  } else if (hasArtist) {
-    ctx.font = `400 ${artistPx}px ${cssFont}`;
-    ctx.fillText(settings.artist, textX, cy);
-  }
-  ctx.restore();
 
   // --- H. LETRAS SINCRONIZADAS (.SRT / .VTT) ---
   if (settings.lyricsEnabled && lyricsCues.length > 0) {
@@ -480,7 +537,6 @@ export function renderOverlayFrame(
       settings,
       lyricsCues,
       currentTimeSec,
-      lyricLeadSec,
     );
   }
 }
@@ -550,14 +606,8 @@ function renderLyrics(
   settings: OverlaySettings,
   lyricsCues: LyricCue[],
   currentTimeSec: number,
-  lyricLeadSec: number,
 ): void {
-  // Positivo = antes, igual que el offset del usuario. El lead solo se usa al exportar.
-  const lyricTime = resolveLyricTime(
-    currentTimeSec,
-    settings.lyricsOffset,
-    lyricLeadSec,
-  );
+  const lyricTime = currentTimeSec + settings.lyricsOffset;
   const activeIdx = findActiveLyricCueIndex(lyricsCues, lyricTime);
   if (activeIdx === -1) return;
   const activeCue = lyricsCues[activeIdx];

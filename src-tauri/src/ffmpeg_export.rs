@@ -387,7 +387,9 @@ pub fn start_native_export(
         }
     }
 
-    let logo_bytes = if let Some(ref lp) = config.logo_path {
+    let logo_bytes = if !config.overlay.show_logo {
+        Vec::new()
+    } else if let Some(ref lp) = config.logo_path {
         fs::read(lp).unwrap_or_else(|_| config.default_logo_svg.as_bytes().to_vec())
     } else {
         config.default_logo_svg.as_bytes().to_vec()

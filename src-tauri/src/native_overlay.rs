@@ -116,11 +116,21 @@ fn build_logo_shadow_pixmap(logo: &Pixmap, blur_radius: usize, shadow_alpha: f32
     Some((shadow_pix, pad as i32))
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayRenderSettings {
     pub width: u32,
     pub height: u32,
+    #[serde(default = "default_true")]
+    pub show_logo: bool,
+    #[serde(default = "default_true")]
+    pub show_ring: bool,
+    #[serde(default = "default_true")]
+    pub show_song_info: bool,
     pub overlay_corner: String,
     pub margin_x: f64,
     pub margin_y: f64,
@@ -451,22 +461,55 @@ impl NativeOverlayRenderer {
     ) -> AppResult<Self> {
         let res_scale = settings.width as f32 / 1920.0;
         let total_scale = res_scale * settings.overlay_scale as f32;
+        let has_badge = settings.show_logo || settings.show_ring;
 
         let r = settings.ring_radius as f32 * total_scale;
         let line_w = settings.ring_width as f32 * total_scale;
-        let outer_offset_x = settings.margin_x as f32 * res_scale + r + line_w / 2.0;
-        let outer_offset_y = settings.margin_y as f32 * res_scale + r + line_w / 2.0;
         let gap_px = settings.text_gap as f32 * total_scale;
 
-        let is_right_aligned = settings.overlay_corner == "bottom-right";
-        let (cx, cy, text_x) = if is_right_aligned {
-            let cx = settings.width as f32 - outer_offset_x;
-            let cy = settings.height as f32 - outer_offset_y;
-            (cx, cy, cx - r - line_w / 2.0 - gap_px)
+        let title_px = settings.title_size as f32 * total_scale;
+        let artist_px = settings.artist_size as f32 * total_scale;
+        let line_spacing = 8.0 * total_scale;
+        let has_title = settings.show_song_info && !settings.title.trim().is_empty();
+        let has_artist = settings.show_song_info && !settings.artist.trim().is_empty();
+        let has_text = has_title || has_artist;
+
+        let text_half_h = if has_title && has_artist {
+            (title_px + artist_px + line_spacing) / 2.0
+        } else if has_title {
+            title_px / 2.0
+        } else if has_artist {
+            artist_px / 2.0
         } else {
-            let cx = outer_offset_x;
-            let cy = outer_offset_y;
-            (cx, cy, cx + r + line_w / 2.0 + gap_px)
+            0.0
+        };
+
+        let is_right_aligned = settings.overlay_corner == "bottom-right";
+        let (cx, cy, text_x) = if !has_badge {
+            let margin_x_px = settings.margin_x as f32 * res_scale;
+            let margin_y_px = settings.margin_y as f32 * res_scale;
+            if is_right_aligned {
+                let tx = settings.width as f32 - margin_x_px;
+                let cy = settings.height as f32 - margin_y_px - text_half_h;
+                (tx, cy, tx)
+            } else {
+                let tx = margin_x_px;
+                let cy = margin_y_px + text_half_h;
+                (tx, cy, tx)
+            }
+        } else {
+            let badge_half_stroke = if settings.show_ring { line_w / 2.0 } else { 0.0 };
+            let outer_offset_x = settings.margin_x as f32 * res_scale + r + badge_half_stroke;
+            let outer_offset_y = settings.margin_y as f32 * res_scale + r + badge_half_stroke;
+            if is_right_aligned {
+                let cx = settings.width as f32 - outer_offset_x;
+                let cy = settings.height as f32 - outer_offset_y;
+                (cx, cy, cx - r - badge_half_stroke - gap_px)
+            } else {
+                let cx = outer_offset_x;
+                let cy = outer_offset_y;
+                (cx, cy, cx + r + badge_half_stroke + gap_px)
+            }
         };
 
         let mut font_system = FontSystem::new();
@@ -475,67 +518,112 @@ impl NativeOverlayRenderer {
         }
         let mut swash_cache = SwashCache::new();
 
-        let title_px = settings.title_size as f32 * total_scale;
-        let artist_px = settings.artist_size as f32 * total_scale;
-        let title_w = measure_text_width(
-            &mut font_system,
-            &settings.title,
-            &settings.font_family,
-            title_px,
-            Weight::BOLD,
-        );
-        let artist_w = measure_text_width(
-            &mut font_system,
-            &settings.artist,
-            &settings.font_family,
-            artist_px,
-            Weight::NORMAL,
-        );
+        let title_w = if has_title {
+            measure_text_width(
+                &mut font_system,
+                &settings.title,
+                &settings.font_family,
+                title_px,
+                Weight::BOLD,
+            )
+        } else {
+            0.0
+        };
+        let artist_w = if has_artist {
+            measure_text_width(
+                &mut font_system,
+                &settings.artist,
+                &settings.font_family,
+                artist_px,
+                Weight::NORMAL,
+            )
+        } else {
+            0.0
+        };
         let max_text_w = title_w.max(artist_w);
 
         let pad = (24.0 * total_scale).ceil();
-        let ring_outer = r + line_w / 2.0;
+        let has_static_track = settings.show_ring && settings.track_opacity > 0.0;
+        let has_any_static = settings.show_logo || has_static_track || has_text;
 
-        let (raw_left, raw_right) = if is_right_aligned {
-            let text_left = if max_text_w > 0.0 {
-                text_x - max_text_w - pad
+        let static_region = if !has_any_static {
+            OverlayRegion {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            }
+        } else if !has_badge {
+            let (raw_left, raw_right) = if is_right_aligned {
+                (text_x - max_text_w - pad, text_x + pad)
             } else {
-                cx - ring_outer - pad
+                (text_x - pad, text_x + max_text_w + pad)
             };
-            (text_left, cx + ring_outer + pad)
+            let half_h = (text_half_h + 8.0 * total_scale) + pad;
+            clamp_even_region(
+                raw_left,
+                cy - half_h,
+                raw_right,
+                cy + half_h,
+                settings.width,
+                settings.height,
+            )
         } else {
-            let text_right = if max_text_w > 0.0 {
-                text_x + max_text_w + pad
+            let badge_outer = r + if settings.show_ring { line_w / 2.0 } else { 0.0 };
+            let (raw_left, raw_right) = if is_right_aligned {
+                let text_left = if has_text && max_text_w > 0.0 {
+                    text_x - max_text_w - pad
+                } else {
+                    cx - badge_outer - pad
+                };
+                (text_left, cx + badge_outer + pad)
             } else {
-                cx + ring_outer + pad
+                let text_right = if has_text && max_text_w > 0.0 {
+                    text_x + max_text_w + pad
+                } else {
+                    cx + badge_outer + pad
+                };
+                (cx - badge_outer - pad, text_right)
             };
-            (cx - ring_outer - pad, text_right)
+            let text_box_half_h = if has_text {
+                text_half_h + 8.0 * total_scale
+            } else {
+                0.0
+            };
+            let half_h = badge_outer.max(text_box_half_h) + pad;
+            clamp_even_region(
+                raw_left,
+                cy - half_h,
+                raw_right,
+                cy + half_h,
+                settings.width,
+                settings.height,
+            )
         };
 
-        let text_half_h = (title_px + artist_px + 16.0 * total_scale) / 2.0;
-        let half_h = ring_outer.max(text_half_h) + pad;
-        let static_region = clamp_even_region(
-            raw_left,
-            cy - half_h,
-            raw_right,
-            cy + half_h,
-            settings.width,
-            settings.height,
-        );
-
-        // Región estricta únicamente para el anillo dinámico (reduce ~75-85% el área de pipe:0)
-        let ring_pad = ((line_w + 3.0 * total_scale) / 2.0 + 6.0 * total_scale)
-            .ceil()
-            .max(6.0);
-        let ring_half = r + ring_pad;
-        let ring_region = clamp_even_region(
-            cx - ring_half,
-            cy - ring_half,
-            cx + ring_half,
-            cy + ring_half,
-            settings.width,
-            settings.height,
-        );
+        // Región estricta únicamente para el anillo dinámico (reduce ~75-85% el área de pipe:0).
+        // Si el anillo está oculto, se usa una región 2x2 transparente mínima para conservar el clock/stop de FFmpeg.
+        let ring_region = if settings.show_ring {
+            let ring_pad = ((line_w + 3.0 * total_scale) / 2.0 + 6.0 * total_scale)
+                .ceil()
+                .max(6.0);
+            let ring_half = r + ring_pad;
+            clamp_even_region(
+                cx - ring_half,
+                cy - ring_half,
+                cx + ring_half,
+                cy + ring_half,
+                settings.width,
+                settings.height,
+            )
+        } else {
+            OverlayRegion {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            }
+        };
 
         let static_cx = cx - static_region.x as f32;
         let static_cy = cy - static_region.y as f32;
@@ -545,7 +633,7 @@ impl NativeOverlayRenderer {
             .ok_or_else(|| AppError::Render("No se pudo crear buffer estático del overlay.".into()))?;
 
         // 1. Fondo circular detrás del logo
-        if settings.logo_circle_bg {
+        if settings.show_logo && settings.logo_circle_bg {
             let inner_r = (r * settings.logo_circle_radius_scale as f32).max(4.0);
             if let Some(circle_path) = PathBuilder::from_circle(static_cx, static_cy, inner_r) {
                 let mut paint = Paint::default();
@@ -565,48 +653,50 @@ impl NativeOverlayRenderer {
         }
 
         // 2. Logo central (con sombra difuminada suave cuando text_shadow && !logo_circle_bg, igual que Canvas 2D)
-        let max_logo_box = (r * 2.0) * settings.logo_scale as f32;
-        if let Some(logo_pix) = decode_logo_pixmap(logo_bytes, max_logo_box) {
-            let lx = (static_cx - logo_pix.width() as f32 / 2.0).round() as i32;
-            let ly = (static_cy - logo_pix.height() as f32 / 2.0).round() as i32;
+        if settings.show_logo {
+            let max_logo_box = (r * 2.0) * settings.logo_scale as f32;
+            if let Some(logo_pix) = decode_logo_pixmap(logo_bytes, max_logo_box) {
+                let lx = (static_cx - logo_pix.width() as f32 / 2.0).round() as i32;
+                let ly = (static_cy - logo_pix.height() as f32 / 2.0).round() as i32;
 
-            if settings.text_shadow && !settings.logo_circle_bg {
-                let blur_r = (3.5 * total_scale).round().max(1.0) as usize;
-                let offset_y = (2.0 * total_scale).round() as i32;
-                if let Some((shadow_pix, pad_px)) =
-                    build_logo_shadow_pixmap(&logo_pix, blur_r, 0.45)
-                {
-                    static_base.draw_pixmap(
-                        lx - pad_px,
-                        ly - pad_px + offset_y,
-                        shadow_pix.as_ref(),
-                        &tiny_skia::PixmapPaint {
-                            opacity: 1.0,
-                            blend_mode: tiny_skia::BlendMode::SourceOver,
-                            quality: FilterQuality::Bilinear,
-                        },
-                        Transform::identity(),
-                        None,
-                    );
+                if settings.text_shadow && !settings.logo_circle_bg {
+                    let blur_r = (3.5 * total_scale).round().max(1.0) as usize;
+                    let offset_y = (2.0 * total_scale).round() as i32;
+                    if let Some((shadow_pix, pad_px)) =
+                        build_logo_shadow_pixmap(&logo_pix, blur_r, 0.45)
+                    {
+                        static_base.draw_pixmap(
+                            lx - pad_px,
+                            ly - pad_px + offset_y,
+                            shadow_pix.as_ref(),
+                            &tiny_skia::PixmapPaint {
+                                opacity: 1.0,
+                                blend_mode: tiny_skia::BlendMode::SourceOver,
+                                quality: FilterQuality::Bilinear,
+                            },
+                            Transform::identity(),
+                            None,
+                        );
+                    }
                 }
-            }
 
-            static_base.draw_pixmap(
-                lx,
-                ly,
-                logo_pix.as_ref(),
-                &tiny_skia::PixmapPaint {
-                    opacity: 1.0,
-                    blend_mode: tiny_skia::BlendMode::SourceOver,
-                    quality: FilterQuality::Bicubic,
-                },
-                Transform::identity(),
-                None,
-            );
+                static_base.draw_pixmap(
+                    lx,
+                    ly,
+                    logo_pix.as_ref(),
+                    &tiny_skia::PixmapPaint {
+                        opacity: 1.0,
+                        blend_mode: tiny_skia::BlendMode::SourceOver,
+                        quality: FilterQuality::Bicubic,
+                    },
+                    Transform::identity(),
+                    None,
+                );
+            }
         }
 
         // 3. Anillo guía tenue (track)
-        if settings.track_opacity > 0.0 {
+        if has_static_track {
             if let Some(track_path) = PathBuilder::from_circle(static_cx, static_cy, r) {
                 let mut paint = Paint::default();
                 paint.set_color(parse_hex_color(
@@ -630,9 +720,6 @@ impl NativeOverlayRenderer {
 
         // 4. Título y Artista
         let rgb = parse_hex_rgb(&settings.text_color);
-        let line_spacing = 8.0 * total_scale;
-        let has_title = !settings.title.trim().is_empty();
-        let has_artist = !settings.artist.trim().is_empty();
         let shadow_off = 2.0 * total_scale;
 
         if has_title && has_artist {
@@ -766,6 +853,13 @@ impl NativeOverlayRenderer {
     /// Renderiza únicamente el arco animado del anillo reutilizando `ring_work_pixmap`
     /// (cero asignaciones de memoria por frame) y des-premultiplicando con LUT entera.
     pub fn render_ring_frame_rgba(&mut self, time_sec: f64, progress: f64, out_buf: &mut Vec<u8>) {
+        if !self.settings.show_ring {
+            let byte_len = self.ring_frame_byte_len();
+            out_buf.resize(byte_len, 0);
+            out_buf.fill(0);
+            return;
+        }
+
         self.ring_work_pixmap.fill(Color::TRANSPARENT);
 
         let clamped_progress = progress.clamp(0.0, 1.0) as f32;
@@ -858,11 +952,13 @@ mod tests {
         assert_eq!(&out[8..12], &[220, 180, 90, 255]);
     }
 
-    #[test]
-    fn ring_region_is_smaller_than_full_static_overlay_with_text() {
-        let settings = OverlayRenderSettings {
+    fn sample_settings() -> OverlayRenderSettings {
+        OverlayRenderSettings {
             width: 1920,
             height: 1080,
+            show_logo: true,
+            show_ring: true,
+            show_song_info: true,
             overlay_corner: "top-left".into(),
             margin_x: 48.0,
             margin_y: 42.0,
@@ -890,7 +986,12 @@ mod tests {
             artist_size: 30.0,
             text_gap: 28.0,
             text_shadow: true,
-        };
+        }
+    }
+
+    #[test]
+    fn ring_region_is_smaller_than_full_static_overlay_with_text() {
+        let settings = sample_settings();
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="white"/></svg>"#;
         let mut renderer = NativeOverlayRenderer::new(settings, svg, &[]).unwrap();
 
@@ -901,5 +1002,36 @@ mod tests {
         let mut buf = Vec::new();
         renderer.render_ring_frame_rgba(1.5, 0.5, &mut buf);
         assert_eq!(buf.len(), renderer.ring_frame_byte_len());
+    }
+
+    #[test]
+    fn hides_all_overlay_elements_into_minimal_transparent_regions() {
+        let mut settings = sample_settings();
+        settings.show_logo = false;
+        settings.show_ring = false;
+        settings.show_song_info = false;
+
+        let mut renderer = NativeOverlayRenderer::new(settings, &[], &[]).unwrap();
+        assert_eq!(renderer.static_region, OverlayRegion { x: 0, y: 0, width: 2, height: 2 });
+        assert_eq!(renderer.ring_region, OverlayRegion { x: 0, y: 0, width: 2, height: 2 });
+        assert!(renderer.static_rgba.iter().all(|&b| b == 0));
+
+        let mut buf = Vec::new();
+        renderer.render_ring_frame_rgba(2.0, 0.5, &mut buf);
+        assert_eq!(buf.len(), 16);
+        assert!(buf.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn song_info_only_anchors_near_corner_without_badge_gap() {
+        let mut settings = sample_settings();
+        settings.show_logo = false;
+        settings.show_ring = false;
+        settings.show_song_info = true;
+
+        let renderer = NativeOverlayRenderer::new(settings, &[], &[]).unwrap();
+        assert_eq!(renderer.ring_region, OverlayRegion { x: 0, y: 0, width: 2, height: 2 });
+        assert!(renderer.static_region.x <= 48);
+        assert!(renderer.static_region.width > 2);
     }
 }

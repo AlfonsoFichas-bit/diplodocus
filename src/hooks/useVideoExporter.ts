@@ -123,7 +123,9 @@ export function useVideoExporter() {
             params.hasAudio
               ? resolveAssetPathForExport(params.audioAsset, createdTempPaths)
               : Promise.resolve(null),
-            resolveAssetPathForExport(params.logoAsset, createdTempPaths),
+            params.settings.showLogo
+              ? resolveAssetPathForExport(params.logoAsset, createdTempPaths)
+              : Promise.resolve(null),
             resolveAssetPathForExport(bgAsset, createdTempPaths),
             Promise.all(
               params.customFonts.map((cf) =>
@@ -166,7 +168,13 @@ export function useVideoExporter() {
             "warning",
           );
         }
-        const safeTitle = sanitizeFilename(s.title);
+        const fallbackAudioBase = params.audioAsset?.name.replace(
+          /\.[^/.]+$/,
+          "",
+        );
+        const safeTitle = sanitizeFilename(
+          s.showSongInfo ? s.title : fallbackAudioBase || s.title,
+        );
         const outputName = `${safeTitle}_${params.height}p_${params.fps}fps`;
 
         const encoder = await invoke<string>("start_native_export", {
@@ -191,6 +199,9 @@ export function useVideoExporter() {
             overlay: {
               width: params.width,
               height: params.height,
+              showLogo: s.showLogo,
+              showRing: s.showRing,
+              showSongInfo: s.showSongInfo,
               overlayCorner: s.overlayCorner,
               marginX: s.marginX,
               marginY: s.marginY,
@@ -361,7 +372,15 @@ export function useVideoExporter() {
           const blob = new Blob(chunksRef.current, { type: blobType });
           const downloadUrl = URL.createObjectURL(blob);
 
-          const safeTitle = sanitizeFilename(params.settings.title);
+          const fallbackAudioBase = params.audioAsset?.name.replace(
+            /\.[^/.]+$/,
+            "",
+          );
+          const safeTitle = sanitizeFilename(
+            params.settings.showSongInfo
+              ? params.settings.title
+              : fallbackAudioBase || params.settings.title,
+          );
           const a = document.createElement("a");
           a.href = downloadUrl;
           a.download = `${safeTitle}_${params.height}p_${params.fps}fps.${ext}`;

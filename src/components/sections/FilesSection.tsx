@@ -10,6 +10,7 @@ import { AccordionSection } from "../ui/AccordionSection";
 
 interface FilesSectionProps {
   hasAudio: boolean;
+  showLogo: boolean;
   audioFileName: string;
   logoFileName: string;
   onAudioSelect: (asset: MediaAssetSource) => void;
@@ -20,6 +21,7 @@ interface FilesSectionProps {
 
 export function FilesSection({
   hasAudio,
+  showLogo,
   audioFileName,
   logoFileName,
   onAudioSelect,
@@ -123,10 +125,17 @@ export function FilesSection({
       </div>
 
       {/* Subir Logo */}
-      <div>
-        <label className="block text-xs font-medium text-slate-300 mb-1.5">
-          Tu Logo (PNG transparente, SVG, JPG)
-        </label>
+      <div className={showLogo ? "" : "opacity-60"}>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-xs font-medium text-slate-300">
+            Tu Logo (PNG transparente, SVG, JPG)
+          </label>
+          {!showLogo && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-studio-bg border border-studio-border text-slate-400">
+              Oculto
+            </span>
+          )}
+        </div>
         <div className="flex gap-2">
           <button
             type="button"

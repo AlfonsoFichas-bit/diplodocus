@@ -225,13 +225,14 @@ export function useProjectAssets({
         logoAssetRef.current = asset;
         logoImgRef.current = img;
         setLogoFileName(asset.name);
+        setSettings((prev) => (prev.showLogo ? prev : { ...prev, showLogo: true }));
         showToast("Logo cargado y centrado automáticamente.", "success");
       } catch {
         revokeAssetSource(asset);
         showToast("No se pudo cargar la imagen del logo.", "error");
       }
     },
-    [showToast],
+    [setSettings, showToast],
   );
 
   const handleResetLogo = useCallback(async () => {

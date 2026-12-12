@@ -63,6 +63,65 @@ describe("computeOverlayLayout", () => {
     expect(layout.cy).toBe(948 * 2);
     expect(layout.textX).toBe(1664 * 2);
   });
+
+  test("anchors text flush to margins when both logo and ring are hidden", () => {
+    const topLeft = computeOverlayLayout(1920, 1080, {
+      ...DEFAULT_SETTINGS,
+      showLogo: false,
+      showRing: false,
+      overlayCorner: "top-left",
+      marginX: 48,
+      marginY: 42,
+      overlayScale: 1,
+      title: "Mi Canción",
+      artist: "Mi Artista",
+      titleSize: 40,
+      artistSize: 30,
+    });
+
+    // textHalfH = (40 + 30 + 8) / 2 = 39
+    expect(topLeft.textAlign).toBe("left");
+    expect(topLeft.textX).toBe(48);
+    expect(topLeft.cy).toBe(42 + 39);
+
+    const bottomRight = computeOverlayLayout(1920, 1080, {
+      ...DEFAULT_SETTINGS,
+      showLogo: false,
+      showRing: false,
+      overlayCorner: "bottom-right",
+      marginX: 48,
+      marginY: 42,
+      overlayScale: 1,
+      title: "Mi Canción",
+      artist: "Mi Artista",
+      titleSize: 40,
+      artistSize: 30,
+    });
+
+    expect(bottomRight.textAlign).toBe("right");
+    expect(bottomRight.textX).toBe(1920 - 48);
+    expect(bottomRight.cy).toBe(1080 - 42 - 39);
+  });
+
+  test("omits ring stroke padding when logo is visible without progress ring", () => {
+    const layout = computeOverlayLayout(1920, 1080, {
+      ...DEFAULT_SETTINGS,
+      showLogo: true,
+      showRing: false,
+      overlayCorner: "top-left",
+      marginX: 48,
+      marginY: 42,
+      overlayScale: 1,
+      ringRadius: 88,
+      ringWidth: 10,
+      textGap: 28,
+    });
+
+    // Sin anillo, no suma ringWidth / 2
+    expect(layout.cx).toBe(48 + 88);
+    expect(layout.cy).toBe(42 + 88);
+    expect(layout.textX).toBe(48 + 88 + 88 + 28);
+  });
 });
 
 describe("findActiveLyricCueIndex", () => {

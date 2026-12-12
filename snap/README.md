@@ -18,8 +18,10 @@ Esta carpeta contiene el empaquetado **snap** de Diplodocus (Tauri v2 + React).
      build-snap `rustup` que ese plugin solicita.
   2. Instala Bun si falta y construye el frontend (`bun install --frozen-lockfile && bun run build`).
   3. Compila el backend con `cargo build --release` (el frontend queda embebido por Tauri).
-  4. Instala el binario en `bin/diplodocus` y las fuentes de estudio en
-     `lib/diplodocus/fonts`, que es donde Tauri busca el `resource_dir` en Linux.
+  4. Instala el binario en `usr/bin/diplodocus` y las fuentes de estudio en
+     `lib/diplodocus/fonts` (donde Tauri busca el `resource_dir` en Linux).
+- Los `stage-packages` van en un part separado (`runtime`), no junto al binario:
+  extraerlos en el mismo install hacía que el binario no llegara a `prime/`.
 - `stage-packages` (Ubuntu 24.04/core24):
   - `libwebkit2gtk-4.1-0` + `libjavascriptcoregtk-4.1-0` (WebView de Tauri v2; en noble ya no existe la serie `4.0`).
   - `ffmpeg` para la exportación nativa MP4/WebM (se añade `$SNAP/usr/bin` al `PATH`).

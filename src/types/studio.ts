@@ -50,6 +50,11 @@ export interface OverlaySettings {
   exportMime: string;
   muteDuringRecord: boolean;
 
+  // Visibilidad de elementos del overlay
+  showLogo: boolean;
+  showRing: boolean;
+  showSongInfo: boolean;
+
   // Posición y escala general (normalizadas a 1920x1080)
   overlayCorner: OverlayCorner;
   marginX: number;
@@ -123,6 +128,10 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   bitrate: 16000000,
   exportMime: "",
   muteDuringRecord: false,
+
+  showLogo: true,
+  showRing: true,
+  showSongInfo: true,
 
   overlayCorner: "top-left",
   marginX: 48,

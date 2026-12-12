@@ -9,6 +9,7 @@ import { BackgroundSection } from "./sections/BackgroundSection";
 import { ExportSection } from "./sections/ExportSection";
 import { FilesSection } from "./sections/FilesSection";
 import { LyricsSection } from "./sections/LyricsSection";
+import { OverlayElementsPicker } from "./sections/OverlayElementsPicker";
 import { RingLogoSection } from "./sections/RingLogoSection";
 import { SongTextSection } from "./sections/SongTextSection";
 
@@ -32,6 +33,7 @@ interface SidebarProps {
     key: K,
     value: OverlaySettings[K],
   ) => void;
+  onUpdateSettings: (patch: Partial<OverlaySettings>) => void;
   onBpmAdjust: (nextBpm: number) => void;
   onAudioSelect: (asset: MediaAssetSource) => void;
   onClearAudio: () => void;
@@ -68,6 +70,7 @@ export const Sidebar = memo(function Sidebar({
   isRecording,
   progress,
   onUpdateSetting,
+  onUpdateSettings,
   onBpmAdjust,
   onAudioSelect,
   onClearAudio,
@@ -85,8 +88,15 @@ export const Sidebar = memo(function Sidebar({
 }: SidebarProps) {
   return (
     <aside className="w-full lg:w-[370px] xl:w-[400px] bg-studio-panel border-b lg:border-b-0 lg:border-r border-studio-border lg:overflow-y-auto shrink-0 p-3 space-y-2.5 order-2 lg:order-1">
+      <OverlayElementsPicker
+        settings={settings}
+        onUpdateSetting={onUpdateSetting}
+        onUpdateSettings={onUpdateSettings}
+      />
+
       <FilesSection
         hasAudio={hasAudio}
+        showLogo={settings.showLogo}
         audioFileName={audioFileName}
         logoFileName={logoFileName}
         onAudioSelect={onAudioSelect}

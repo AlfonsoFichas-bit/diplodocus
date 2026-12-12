@@ -23,7 +23,7 @@ apps:
   diplodocus:
     extensions:
       - gnome
-    command: $SNAP/bin/diplodocus
+    command: $SNAP/usr/bin/diplodocus
     environment:
       # Fuerza XWayland, más estable para WebViewGTK/Tauri.
       DISABLE_WAYLAND: "1"
@@ -84,14 +84,19 @@ parts:
       bun install --frozen-lockfile
       bun run build
       cargo build --release --manifest-path src-tauri/Cargo.toml
-      install -D -m 0755 src-tauri/target/release/diplodocus "$SNAPCRAFT_PART_INSTALL/bin/diplodocus"
+      install -D -m 0755 src-tauri/target/release/diplodocus "$SNAPCRAFT_PART_INSTALL/usr/bin/diplodocus"
       # Tauri busca los recursos en $SNAP/lib/diplodocus (resource_dir en Linux).
       install -D -d "$SNAPCRAFT_PART_INSTALL/lib/diplodocus/fonts"
       cp -r public/fonts/. "$SNAPCRAFT_PART_INSTALL/lib/diplodocus/fonts/"
-    # Runtimes que la app necesita en ejecución:
-    # - WebKitGTK 4.1 (WebView de Tauri v2 en Ubuntu 24.04)
-    # - FFmpeg (exportación nativa MP4/WebM)
-    # - GStreamer (audio/video dentro del WebView: appsink, autoaudiosink, etc.)
+
+  # Runtimes en un part separado: si los stage-packages se extraen en el mismo
+  # install donde se copia el binario, este no llega a prime/.
+  # - WebKitGTK 4.1 (WebView de Tauri v2 en Ubuntu 24.04)
+  # - FFmpeg (exportación nativa MP4/WebM)
+  # - GStreamer (audio/video dentro del WebView: appsink, autoaudiosink, etc.)
+  runtime:
+    plugin: nil
+    override-build: "true"
     stage-packages:
       - ffmpeg
       - gstreamer1.0-plugins-base
@@ -106,3 +111,5 @@ parts:
       - "-usr/share/doc/*"
       - "-usr/share/man/*"
       - "-usr/share/gtk-doc/*"
+    after:
+      - diplodocus

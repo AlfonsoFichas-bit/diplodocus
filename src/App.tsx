@@ -202,6 +202,10 @@ function App() {
     [],
   );
 
+  const updateSettings = useCallback((patch: Partial<OverlaySettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const handleStartExport = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -377,6 +381,7 @@ function App() {
           isRecording={isRecording}
           progress={isRecording ? exportProgress : 0}
           onUpdateSetting={updateSetting}
+          onUpdateSettings={updateSettings}
           onBpmAdjust={handleBpmAdjust}
           onAudioSelect={handleAudioSelect}
           onClearAudio={handleClearAudio}
