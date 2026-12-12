@@ -1,12 +1,15 @@
+import { memo } from "react";
+import {
+  usePlaybackClock,
+  type PlaybackClockStore,
+} from "../hooks/usePlaybackController";
 import { formatTime } from "../utils/format";
 
 interface PlaybackBarProps {
+  playbackClock: PlaybackClockStore;
   hasAudio: boolean;
   audioFileName: string;
   isPlaying: boolean;
-  progress: number;
-  currentTime: number;
-  duration: number;
   demoDuration: number;
   volume: number;
   isMuted: boolean;
@@ -18,13 +21,11 @@ interface PlaybackBarProps {
   onToggleMute: () => void;
 }
 
-export function PlaybackBar({
+export const PlaybackBar = memo(function PlaybackBar({
+  playbackClock,
   hasAudio,
   audioFileName,
   isPlaying,
-  progress,
-  currentTime,
-  duration,
   demoDuration,
   volume,
   isMuted,
@@ -35,6 +36,7 @@ export function PlaybackBar({
   onVolumeChange,
   onToggleMute,
 }: PlaybackBarProps) {
+  const { progress, currentTime, duration } = usePlaybackClock(playbackClock);
   const pct = Math.round(progress * 100);
 
   return (
@@ -187,4 +189,4 @@ export function PlaybackBar({
       </div>
     </div>
   );
-}
+});

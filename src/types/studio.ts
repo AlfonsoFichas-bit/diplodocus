@@ -25,6 +25,23 @@ export interface ExportFormatOption {
   ext: string;
 }
 
+export interface MediaAssetSource {
+  name: string;
+  /** Ruta absoluta del sistema operativo en Tauri (cero copias en RAM o disco) */
+  nativePath?: string;
+  /** URL reproducible en el WebView (asset:// en Tauri o blob: en navegador) */
+  previewUrl: string;
+  /** Archivo File original cuando proviene de <input type="file"> en navegador */
+  file?: File;
+  /** Indica si previewUrl es un ObjectURL temporal que debe revocarse al limpiar */
+  revokeOnCleanup: boolean;
+}
+
+export interface CustomFontAsset {
+  family: string;
+  asset: MediaAssetSource;
+}
+
 export interface OverlaySettings {
   // Resolución y FPS de salida
   resolution: ResolutionOption;
@@ -131,8 +148,8 @@ export const DEFAULT_SETTINGS: OverlaySettings = {
   trackOpacity: 0.0,
   ringShadow: true,
 
-  title: "Dirty Pleasures (feat. Jake Shears)",
-  artist: "Purple Disco Machine & Lorenz Rhode",
+  title: "Título de la canción",
+  artist: "Nombre del artista",
   fontFamily: "Montserrat",
   textColor: "#ffffff",
   titleSize: 40,

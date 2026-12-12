@@ -1,13 +1,28 @@
-import type { OverlaySettings } from "../../types/studio";
+import { useRef } from "react";
+import type {
+  CustomFontAsset,
+  MediaAssetSource,
+  OverlaySettings,
+} from "../../types/studio";
+import {
+  createAssetFromFile,
+  isTauriRuntime,
+  pickNativeFontAsset,
+} from "../../utils/nativeFilePicker";
 import { AccordionSection } from "../ui/AccordionSection";
 import { SliderField } from "../ui/SliderField";
 
 interface SongTextSectionProps {
   settings: OverlaySettings;
   systemFonts: string[];
+  customFonts: CustomFontAsset[];
   onUpdate: <K extends keyof OverlaySettings>(
     key: K,
     value: OverlaySettings[K],
+  ) => void;
+  onCustomFontSelect: (
+    asset: MediaAssetSource,
+    target: "song" | "lyrics",
   ) => void;
 }
 
@@ -21,11 +36,24 @@ const STUDIO_SONG_FONTS = new Set([
 export function SongTextSection({
   settings,
   systemFonts,
+  customFonts,
   onUpdate,
+  onCustomFontSelect,
 }: SongTextSectionProps) {
+  const fontInputRef = useRef<HTMLInputElement>(null);
+  const customFontNames = new Set(customFonts.map((cf) => cf.family));
   const extraSystemFonts = systemFonts.filter(
-    (f) => !STUDIO_SONG_FONTS.has(f),
+    (f) => !STUDIO_SONG_FONTS.has(f) && !customFontNames.has(f),
   );
+
+  const handlePickCustomFont = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeFontAsset();
+      if (asset) onCustomFontSelect(asset, "song");
+      return;
+    }
+    fontInputRef.current?.click();
+  };
   return (
     <AccordionSection
       title="3. Datos de la Canción"
@@ -54,7 +82,7 @@ export function SongTextSection({
           type="text"
           value={settings.title}
           onChange={(e) => onUpdate("title", e.target.value)}
-          placeholder="Ej: Dirty Pleasures"
+          placeholder="Ej: Título de la canción"
           className="w-full bg-studio-bg border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
         />
       </div>
@@ -68,28 +96,60 @@ export function SongTextSection({
           type="text"
           value={settings.artist}
           onChange={(e) => onUpdate("artist", e.target.value)}
-          placeholder="Ej: Purple Disco Machine"
+          placeholder="Ej: Nombre del artista"
           className="w-full bg-studio-bg border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
         />
       </div>
 
       <div className="grid grid-cols-2 gap-3 items-end">
         <div>
-          <label htmlFor="fontFamily" className="block text-slate-300 mb-1">
-            Tipografía
-          </label>
+          <div className="flex items-center justify-between mb-1">
+            <label htmlFor="fontFamily" className="text-slate-300">
+              Tipografía
+            </label>
+            <button
+              type="button"
+              title="Cargar archivo de fuente (.ttf / .otf)"
+              onClick={() => void handlePickCustomFont()}
+              className="text-[10px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 rounded px-1.5 py-0.5 transition"
+            >
+              + .TTF/.OTF
+            </button>
+            <input
+              ref={fontInputRef}
+              type="file"
+              accept=".ttf,.otf,.ttc"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  onCustomFontSelect(createAssetFromFile(file), "song");
+                }
+                e.target.value = "";
+              }}
+            />
+          </div>
           <select
             id="fontFamily"
             value={settings.fontFamily}
             onChange={(e) => onUpdate("fontFamily", e.target.value)}
             className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
           >
-            <optgroup label="Estudio">
+            <optgroup label="Estudio (Locales)">
               <option value="Montserrat">Montserrat (1:1)</option>
               <option value="Inter">Inter</option>
               <option value="Roboto">Roboto</option>
               <option value="system-ui">Sistema (Sans)</option>
             </optgroup>
+            {customFonts.length > 0 && (
+              <optgroup label="Fuentes cargadas (.TTF/.OTF)">
+                {customFonts.map((cf) => (
+                  <option key={cf.family} value={cf.family}>
+                    {cf.family}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {extraSystemFonts.length > 0 && (
               <optgroup label="Fuentes del sistema">
                 {extraSystemFonts.map((font) => (

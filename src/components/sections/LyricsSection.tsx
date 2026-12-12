@@ -1,20 +1,36 @@
 import { useRef } from "react";
-import type { LyricsAnim, OverlaySettings } from "../../types/studio";
+import type {
+  CustomFontAsset,
+  LyricsAnim,
+  MediaAssetSource,
+  OverlaySettings,
+} from "../../types/studio";
+import {
+  createAssetFromFile,
+  isTauriRuntime,
+  pickNativeFontAsset,
+  pickNativeSrtFile,
+} from "../../utils/nativeFilePicker";
 import { AccordionSection } from "../ui/AccordionSection";
 import { SliderField } from "../ui/SliderField";
 
 interface LyricsSectionProps {
   settings: OverlaySettings;
   systemFonts: string[];
+  customFonts: CustomFontAsset[];
   srtFileName: string;
   srtCountBadge: string;
   onUpdate: <K extends keyof OverlaySettings>(
     key: K,
     value: OverlaySettings[K],
   ) => void;
-  onSrtSelect: (file: File) => void;
+  onSrtSelect: (name: string, rawText: string) => void;
   onLoadDemo: () => void;
   onClearLyrics: () => void;
+  onCustomFontSelect: (
+    asset: MediaAssetSource,
+    target: "song" | "lyrics",
+  ) => void;
 }
 
 const STUDIO_LYRICS_FONTS = new Set([
@@ -28,19 +44,45 @@ const STUDIO_LYRICS_FONTS = new Set([
 export function LyricsSection({
   settings,
   systemFonts,
+  customFonts,
   srtFileName,
   srtCountBadge,
   onUpdate,
   onSrtSelect,
   onLoadDemo,
   onClearLyrics,
+  onCustomFontSelect,
 }: LyricsSectionProps) {
   const srtInputRef = useRef<HTMLInputElement>(null);
+  const fontInputRef = useRef<HTMLInputElement>(null);
+  const customFontNames = new Set(customFonts.map((cf) => cf.family));
   const extraSystemFonts = systemFonts.filter(
-    (f) => !STUDIO_LYRICS_FONTS.has(f),
+    (f) => !STUDIO_LYRICS_FONTS.has(f) && !customFontNames.has(f),
   );
 
+  const handlePickCustomFont = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeFontAsset();
+      if (asset) onCustomFontSelect(asset, "lyrics");
+      return;
+    }
+    fontInputRef.current?.click();
+  };
+
   const offsetSign = settings.lyricsOffset > 0 ? "+" : "";
+
+  const handlePickSrt = async () => {
+    if (isTauriRuntime()) {
+      try {
+        const res = await pickNativeSrtFile();
+        if (res) onSrtSelect(res.name, res.content);
+      } catch {
+        onSrtSelect("", "");
+      }
+      return;
+    }
+    srtInputRef.current?.click();
+  };
 
   return (
     <AccordionSection
@@ -85,7 +127,11 @@ export function LyricsSection({
           </span>
         </div>
         <div className="flex gap-1.5">
-          <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-fuchsia-400 cursor-pointer transition text-slate-300">
+          <button
+            type="button"
+            onClick={() => void handlePickSrt()}
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-fuchsia-400 cursor-pointer transition text-slate-300"
+          >
             <svg
               className="w-4 h-4 text-fuchsia-400 shrink-0"
               viewBox="0 0 24 24"
@@ -99,17 +145,22 @@ export function LyricsSection({
               <line x1="8" y1="17" x2="13" y2="17" />
             </svg>
             <span className="truncate">{srtFileName}</span>
-            <input
-              ref={srtInputRef}
-              type="file"
-              accept=".srt,.vtt,.txt"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onSrtSelect(file);
-              }}
-            />
-          </label>
+          </button>
+          <input
+            ref={srtInputRef}
+            type="file"
+            accept=".srt,.vtt,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                void file
+                  .text()
+                  .then((raw) => onSrtSelect(file.name, raw))
+                  .catch(() => onSrtSelect("", ""));
+              }
+            }}
+          />
           <button
             type="button"
             title="Cargar letras de ejemplo"
@@ -143,22 +194,54 @@ export function LyricsSection({
       >
         <div className="grid grid-cols-2 gap-3 items-end">
           <div>
-            <label htmlFor="lyricsFont" className="block text-slate-300 mb-1">
-              Tipografía Letras
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="lyricsFont" className="text-slate-300">
+                Tipografía Letras
+              </label>
+              <button
+                type="button"
+                title="Cargar archivo de fuente (.ttf / .otf)"
+                onClick={() => void handlePickCustomFont()}
+                className="text-[10px] font-semibold text-fuchsia-300 hover:text-fuchsia-200 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/30 rounded px-1.5 py-0.5 transition"
+              >
+                + .TTF/.OTF
+              </button>
+              <input
+                ref={fontInputRef}
+                type="file"
+                accept=".ttf,.otf,.ttc"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    onCustomFontSelect(createAssetFromFile(file), "lyrics");
+                  }
+                  e.target.value = "";
+                }}
+              />
+            </div>
             <select
               id="lyricsFont"
               value={settings.lyricsFont}
               onChange={(e) => onUpdate("lyricsFont", e.target.value)}
               className="w-full bg-studio-bg border border-studio-border rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-500"
             >
-              <optgroup label="Estudio">
+              <optgroup label="Estudio (Locales)">
                 <option value="Permanent Marker">Brush 1:1 (Marker)</option>
                 <option value="Sedgwick Ave">Manuscrita (Brush)</option>
                 <option value="Montserrat">Montserrat Bold</option>
                 <option value="Oswald">Oswald Condensada</option>
                 <option value="Inter">Inter Moderna</option>
               </optgroup>
+              {customFonts.length > 0 && (
+                <optgroup label="Fuentes cargadas (.TTF/.OTF)">
+                  {customFonts.map((cf) => (
+                    <option key={cf.family} value={cf.family}>
+                      {cf.family}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {extraSystemFonts.length > 0 && (
                 <optgroup label="Fuentes del sistema">
                   {extraSystemFonts.map((font) => (

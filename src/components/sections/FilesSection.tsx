@@ -1,13 +1,20 @@
 import { useRef } from "react";
+import type { MediaAssetSource } from "../../types/studio";
+import {
+  createAssetFromFile,
+  isTauriRuntime,
+  pickNativeAudioAsset,
+  pickNativeImageAsset,
+} from "../../utils/nativeFilePicker";
 import { AccordionSection } from "../ui/AccordionSection";
 
 interface FilesSectionProps {
   hasAudio: boolean;
   audioFileName: string;
   logoFileName: string;
-  onAudioSelect: (file: File) => void;
+  onAudioSelect: (asset: MediaAssetSource) => void;
   onClearAudio: () => void;
-  onLogoSelect: (file: File) => void;
+  onLogoSelect: (asset: MediaAssetSource) => void;
   onResetLogo: () => void;
 }
 
@@ -22,6 +29,24 @@ export function FilesSection({
 }: FilesSectionProps) {
   const audioInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAudioClick = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeAudioAsset();
+      if (asset) onAudioSelect(asset);
+      return;
+    }
+    audioInputRef.current?.click();
+  };
+
+  const handleLogoClick = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeImageAsset("Seleccionar logo");
+      if (asset) onLogoSelect(asset);
+      return;
+    }
+    logoInputRef.current?.click();
+  };
 
   return (
     <AccordionSection
@@ -45,10 +70,14 @@ export function FilesSection({
       {/* Subir Audio */}
       <div>
         <label className="block text-xs font-medium text-slate-300 mb-1.5">
-          Canción (MP3, WAV, OGG, M4A)
+          Canción (MP3, WAV, OGG, M4A, FLAC)
         </label>
         <div className="flex gap-2">
-          <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-indigo-400 cursor-pointer transition text-xs text-slate-300">
+          <button
+            type="button"
+            onClick={() => void handleAudioClick()}
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-indigo-400 cursor-pointer transition text-xs text-slate-300"
+          >
             <svg
               className="w-4 h-4 text-indigo-400 shrink-0"
               viewBox="0 0 24 24"
@@ -61,17 +90,17 @@ export function FilesSection({
               <circle cx="18" cy="16" r="3" />
             </svg>
             <span className="truncate">{audioFileName}</span>
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onAudioSelect(file);
-              }}
-            />
-          </label>
+          </button>
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onAudioSelect(createAssetFromFile(file));
+            }}
+          />
           {hasAudio && (
             <button
               type="button"
@@ -99,7 +128,11 @@ export function FilesSection({
           Tu Logo (PNG transparente, SVG, JPG)
         </label>
         <div className="flex gap-2">
-          <label className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-cyan-400 cursor-pointer transition text-xs text-slate-300">
+          <button
+            type="button"
+            onClick={() => void handleLogoClick()}
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-cyan-400 cursor-pointer transition text-xs text-slate-300"
+          >
             <svg
               className="w-4 h-4 text-cyan-400 shrink-0"
               viewBox="0 0 24 24"
@@ -112,17 +145,17 @@ export function FilesSection({
               <polyline points="21 15 16 10 5 21" />
             </svg>
             <span className="truncate">{logoFileName}</span>
-            <input
-              ref={logoInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onLogoSelect(file);
-              }}
-            />
-          </label>
+          </button>
+          <input
+            ref={logoInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onLogoSelect(createAssetFromFile(file));
+            }}
+          />
           <button
             type="button"
             title="Restaurar logo de ejemplo"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import type { MediaAssetSource } from "../types/studio";
 
 interface AudioGraph {
   ctx: AudioContext;
@@ -16,8 +17,7 @@ export interface UseAudioEngineOptions {
 
 /**
  * Encapsula el elemento <audio> y el grafo de Web Audio API (sin duplicar nodos).
- * El volumen y silencio de monitoreo se controlan exclusivamente con monitorGain
- * para no silenciar la pista enviada a recordDest durante la exportación.
+ * Soporta tanto URLs `asset://` directas de Tauri como archivos `File` del navegador.
  */
 export function useAudioEngine({
   volume,
@@ -27,7 +27,14 @@ export function useAudioEngine({
 }: UseAudioEngineOptions) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const graphRef = useRef<AudioGraph | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
+  const ownedObjectUrlRef = useRef<string | null>(null);
+
+  const revokeOwnedUrl = useCallback(() => {
+    if (ownedObjectUrlRef.current) {
+      URL.revokeObjectURL(ownedObjectUrlRef.current);
+      ownedObjectUrlRef.current = null;
+    }
+  }, []);
 
   const applyMonitorGain = useCallback(
     (forceMute?: boolean) => {
@@ -60,7 +67,6 @@ export function useAudioEngine({
           const monitorGain = ctx.createGain();
           const recordDest = ctx.createMediaStreamDestination();
 
-          // Mantener el elemento <audio> sin mute para que recordDest reciba señal siempre
           audioEl.volume = 1;
           audioEl.muted = false;
 
@@ -89,18 +95,20 @@ export function useAudioEngine({
     [isMuted, isRecording, muteDuringRecord, volume],
   );
 
-  const loadAudioFile = useCallback((file: File) => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
+  const loadAudioAsset = useCallback(
+    (source: MediaAssetSource) => {
+      const audioEl = audioRef.current;
+      if (!audioEl) return;
 
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-    }
-    const url = URL.createObjectURL(file);
-    objectUrlRef.current = url;
-    audioEl.src = url;
-    audioEl.load();
-  }, []);
+      revokeOwnedUrl();
+      if (source.revokeOnCleanup) {
+        ownedObjectUrlRef.current = source.previewUrl;
+      }
+      audioEl.src = source.previewUrl;
+      audioEl.load();
+    },
+    [revokeOwnedUrl],
+  );
 
   const clearAudioFile = useCallback(() => {
     const audioEl = audioRef.current;
@@ -109,39 +117,28 @@ export function useAudioEngine({
     audioEl.pause();
     audioEl.removeAttribute("src");
     audioEl.load();
-
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-  }, []);
+    revokeOwnedUrl();
+  }, [revokeOwnedUrl]);
 
   useEffect(() => {
     return () => {
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-      }
+      revokeOwnedUrl();
       if (graphRef.current) {
         graphRef.current.ctx.close().catch(() => {});
       }
     };
-  }, []);
+  }, [revokeOwnedUrl]);
 
   const getAudioLatency = useCallback((): number => {
     const graph = graphRef.current;
     if (!graph) return 0;
-    // baseLatency = latencia inherente del pipeline de procesamiento de
-    // audio (típicamente 1-3 render quanta, ~2.9-8.7 ms a 44.1 kHz).
-    // outputLatency = latencia hasta la salida de hardware (no aplica
-    // directamente a recordDest, pero la incluimos como margen de
-    // seguridad conservador).
     return (graph.ctx.baseLatency || 0) + (graph.ctx.outputLatency || 0);
   }, []);
 
   return {
     audioRef,
     initAudioGraph,
-    loadAudioFile,
+    loadAudioAsset,
     clearAudioFile,
     getAudioLatency,
   };

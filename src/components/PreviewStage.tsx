@@ -1,4 +1,8 @@
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
+import {
+  usePlaybackClock,
+  type PlaybackClockStore,
+} from "../hooks/usePlaybackController";
 import { formatTime } from "../utils/format";
 import { PlaybackBar } from "./PlaybackBar";
 
@@ -7,12 +11,10 @@ interface PreviewStageProps {
   width: number;
   height: number;
   isRecording: boolean;
-  currentTime: number;
-  duration: number;
+  playbackClock: PlaybackClockStore;
   hasAudio: boolean;
   audioFileName: string;
   isPlaying: boolean;
-  progress: number;
   demoDuration: number;
   volume: number;
   isMuted: boolean;
@@ -24,17 +26,31 @@ interface PreviewStageProps {
   onToggleMute: () => void;
 }
 
-export function PreviewStage({
+function RecordingTimeBadge({
+  playbackClock,
+}: {
+  playbackClock: PlaybackClockStore;
+}) {
+  const { currentTime, duration } = usePlaybackClock(playbackClock);
+  return (
+    <div className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-rose-500/50 text-xs font-semibold text-white flex items-center gap-2 shadow-lg">
+      <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+      <span className="font-mono">
+        REC {formatTime(currentTime)} / {formatTime(duration)}
+      </span>
+    </div>
+  );
+}
+
+export const PreviewStage = memo(function PreviewStage({
   canvasRef,
   width,
   height,
   isRecording,
-  currentTime,
-  duration,
+  playbackClock,
   hasAudio,
   audioFileName,
   isPlaying,
-  progress,
   demoDuration,
   volume,
   isMuted,
@@ -57,24 +73,15 @@ export function PreviewStage({
             className="w-full h-full object-contain block"
           />
 
-          {isRecording && (
-            <div className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-rose-500/50 text-xs font-semibold text-white flex items-center gap-2 shadow-lg">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-              <span className="font-mono">
-                REC {formatTime(currentTime)} / {formatTime(duration)}
-              </span>
-            </div>
-          )}
+          {isRecording && <RecordingTimeBadge playbackClock={playbackClock} />}
         </div>
       </div>
 
       <PlaybackBar
+        playbackClock={playbackClock}
         hasAudio={hasAudio}
         audioFileName={audioFileName}
         isPlaying={isPlaying}
-        progress={progress}
-        currentTime={currentTime}
-        duration={duration}
         demoDuration={demoDuration}
         volume={volume}
         isMuted={isMuted}
@@ -87,4 +94,4 @@ export function PreviewStage({
       />
     </main>
   );
-}
+});

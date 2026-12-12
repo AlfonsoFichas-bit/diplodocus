@@ -65,28 +65,23 @@ export function parseSRT(rawText: string): LyricCue[] {
 
 const DEMO_SRT = `1
 00:00:01,000 --> 00:00:06,200
-WELL, I TRIED MY BEST
-BUT I CAN'T SLOW DOWN
+Los lyrics se ven así
 
 2
 00:00:06,800 --> 00:00:12,500
-MY HEART BEATS TOO FAST
-STILL HEAR THE SOUND, OOH
+Los lyrics se ven así
 
 3
 00:00:13,000 --> 00:00:18,500
-OF MY OWN SWEET LIES THAT I TELL
-MYSELF, WHEN I'M ALL ALONE
+Sincronizados con tu música
 
 4
 00:00:19,000 --> 00:00:24,200
-CAN'T SOMEBODY HELP ME
-CAN'T SOMEBODY HELP ME
+Carga tu archivo .SRT o .VTT
 
 5
 00:00:24,800 --> 00:00:29,500
-OH, I THINK I'VE HAD ENOUGH
-OF YOUR DIRTY PLEASURES`;
+Y exporta en 1080p o 4K`;
 
 /**
  * Devuelve las letras de demostración pre-sincronizadas (30s).

@@ -31,6 +31,7 @@ export function ExportSection({
   onCancelRecord,
 }: ExportSectionProps) {
   const pct = Math.round(progress * 100);
+  const isFfmpegExport = settings.exportMime.startsWith("ffmpeg:");
 
   return (
     <AccordionSection
@@ -94,7 +95,9 @@ export function ExportSection({
             <option value={8000000}>Estándar (8 Mbps)</option>
             <option value={12000000}>Alto (12 Mbps)</option>
             <option value={16000000}>Muy Alto (16 Mbps)</option>
-            <option value={20000000}>Máximo (20 Mbps)</option>
+            <option value={24000000}>Ultra 1080p (24 Mbps)</option>
+            <option value={35000000}>4K Recomendado (35 Mbps)</option>
+            <option value={50000000}>4K Máximo (50 Mbps)</option>
           </select>
         </div>
         <div>
@@ -113,15 +116,17 @@ export function ExportSection({
         </div>
       </div>
 
-      <label className="flex items-center justify-between bg-studio-bg border border-studio-border rounded-xl px-3 py-2 cursor-pointer">
-        <span className="text-slate-300">Silenciar altavoces al grabar</span>
-        <input
-          type="checkbox"
-          checked={settings.muteDuringRecord}
-          onChange={(e) => onUpdate("muteDuringRecord", e.target.checked)}
-          className="w-4 h-4 accent-indigo-500 rounded cursor-pointer"
-        />
-      </label>
+      {!isFfmpegExport && (
+        <label className="flex items-center justify-between bg-studio-bg border border-studio-border rounded-xl px-3 py-2 cursor-pointer">
+          <span className="text-slate-300">Silenciar altavoces al grabar</span>
+          <input
+            type="checkbox"
+            checked={settings.muteDuringRecord}
+            onChange={(e) => onUpdate("muteDuringRecord", e.target.checked)}
+            className="w-4 h-4 accent-indigo-500 rounded cursor-pointer"
+          />
+        </label>
+      )}
 
       {!isRecording ? (
         <button
@@ -139,14 +144,20 @@ export function ExportSection({
             <circle cx="12" cy="12" r="9" />
             <circle cx="12" cy="12" r="3.5" fill="currentColor" />
           </svg>
-          <span>Grabar y Exportar Video Completo</span>
+          <span>
+            {isFfmpegExport
+              ? "Exportar Video Completo (FFmpeg)"
+              : "Grabar y Exportar Video Completo"}
+          </span>
         </button>
       ) : (
         <div className="space-y-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">
           <div className="flex items-center justify-between text-rose-300 font-semibold">
             <span className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-              Grabando en tiempo real...
+              {isFfmpegExport
+                ? "Renderizando con FFmpeg..."
+                : "Grabando en tiempo real..."}
             </span>
             <span className="font-mono">{pct}%</span>
           </div>

@@ -1,4 +1,10 @@
-import type { ExportFormatOption, OverlaySettings } from "../types/studio";
+import { memo } from "react";
+import type {
+  CustomFontAsset,
+  ExportFormatOption,
+  MediaAssetSource,
+  OverlaySettings,
+} from "../types/studio";
 import { BackgroundSection } from "./sections/BackgroundSection";
 import { ExportSection } from "./sections/ExportSection";
 import { FilesSection } from "./sections/FilesSection";
@@ -10,6 +16,7 @@ interface SidebarProps {
   settings: OverlaySettings;
   formats: ExportFormatOption[];
   systemFonts: string[];
+  customFonts: CustomFontAsset[];
   hasAudio: boolean;
   detectedBpm: number | null;
   isDetectingBpm: boolean;
@@ -26,24 +33,29 @@ interface SidebarProps {
     value: OverlaySettings[K],
   ) => void;
   onBpmAdjust: (nextBpm: number) => void;
-  onAudioSelect: (file: File) => void;
+  onAudioSelect: (asset: MediaAssetSource) => void;
   onClearAudio: () => void;
-  onLogoSelect: (file: File) => void;
+  onLogoSelect: (asset: MediaAssetSource) => void;
   onResetLogo: () => void;
-  onSrtSelect: (file: File) => void;
+  onSrtSelect: (name: string, rawText: string) => void;
   onLoadDemoLyrics: () => void;
   onClearLyrics: () => void;
-  onBgImageSelect: (file: File) => void;
-  onBgVideoSelect: (file: File) => void;
+  onBgImageSelect: (asset: MediaAssetSource) => void;
+  onBgVideoSelect: (asset: MediaAssetSource) => void;
+  onCustomFontSelect: (
+    asset: MediaAssetSource,
+    target: "song" | "lyrics",
+  ) => void;
   onStartExport: () => void;
   onStopSave: () => void;
   onCancelRecord: () => void;
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   settings,
   formats,
   systemFonts,
+  customFonts,
   hasAudio,
   detectedBpm,
   isDetectingBpm,
@@ -66,6 +78,7 @@ export function Sidebar({
   onClearLyrics,
   onBgImageSelect,
   onBgVideoSelect,
+  onCustomFontSelect,
   onStartExport,
   onStopSave,
   onCancelRecord,
@@ -94,18 +107,22 @@ export function Sidebar({
       <SongTextSection
         settings={settings}
         systemFonts={systemFonts}
+        customFonts={customFonts}
         onUpdate={onUpdateSetting}
+        onCustomFontSelect={onCustomFontSelect}
       />
 
       <LyricsSection
         settings={settings}
         systemFonts={systemFonts}
+        customFonts={customFonts}
         srtFileName={srtFileName}
         srtCountBadge={srtCountBadge}
         onUpdate={onUpdateSetting}
         onSrtSelect={onSrtSelect}
         onLoadDemo={onLoadDemoLyrics}
         onClearLyrics={onClearLyrics}
+        onCustomFontSelect={onCustomFontSelect}
       />
 
       <BackgroundSection
@@ -129,4 +146,4 @@ export function Sidebar({
       />
     </aside>
   );
-}
+});

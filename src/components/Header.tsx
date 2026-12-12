@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { FpsOption } from "../types/studio";
 
 interface HeaderProps {
@@ -8,7 +9,7 @@ interface HeaderProps {
   onExportClick: () => void;
 }
 
-export function Header({
+export const Header = memo(function Header({
   width,
   height,
   fps,
@@ -76,4 +77,4 @@ export function Header({
       </div>
     </header>
   );
-}
+});

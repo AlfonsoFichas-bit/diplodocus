@@ -1,4 +1,15 @@
-import type { BgMode, OverlaySettings } from "../../types/studio";
+import { useRef } from "react";
+import type {
+  BgMode,
+  MediaAssetSource,
+  OverlaySettings,
+} from "../../types/studio";
+import {
+  createAssetFromFile,
+  isTauriRuntime,
+  pickNativeImageAsset,
+  pickNativeVideoAsset,
+} from "../../utils/nativeFilePicker";
 import { AccordionSection } from "../ui/AccordionSection";
 import { SliderField } from "../ui/SliderField";
 
@@ -10,8 +21,8 @@ interface BackgroundSectionProps {
     key: K,
     value: OverlaySettings[K],
   ) => void;
-  onBgImageSelect: (file: File) => void;
-  onBgVideoSelect: (file: File) => void;
+  onBgImageSelect: (asset: MediaAssetSource) => void;
+  onBgVideoSelect: (asset: MediaAssetSource) => void;
 }
 
 const BG_MODES: { id: BgMode; label: string }[] = [
@@ -60,6 +71,27 @@ export function BackgroundSection({
   onBgImageSelect,
   onBgVideoSelect,
 }: BackgroundSectionProps) {
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+
+  const handlePickImage = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeImageAsset("Seleccionar imagen de fondo");
+      if (asset) onBgImageSelect(asset);
+      return;
+    }
+    imageInputRef.current?.click();
+  };
+
+  const handlePickVideo = async () => {
+    if (isTauriRuntime()) {
+      const asset = await pickNativeVideoAsset();
+      if (asset) onBgVideoSelect(asset);
+      return;
+    }
+    videoInputRef.current?.click();
+  };
+
   return (
     <AccordionSection
       title="5. Fondo del Video"
@@ -135,36 +167,46 @@ export function BackgroundSection({
       {/* Panel Imagen */}
       {settings.bgMode === "image" && (
         <div className="space-y-2.5">
-          <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-amber-400 cursor-pointer transition text-slate-300">
+          <button
+            type="button"
+            onClick={() => void handlePickImage()}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-amber-400 cursor-pointer transition text-slate-300"
+          >
             <span className="truncate">{bgImageName}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onBgImageSelect(file);
-              }}
-            />
-          </label>
+          </button>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onBgImageSelect(createAssetFromFile(file));
+            }}
+          />
         </div>
       )}
 
       {/* Panel Video */}
       {settings.bgMode === "video" && (
         <div className="space-y-2.5">
-          <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-amber-400 cursor-pointer transition text-slate-300">
+          <button
+            type="button"
+            onClick={() => void handlePickVideo()}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-studio-bg border border-dashed border-slate-600 hover:border-amber-400 cursor-pointer transition text-slate-300"
+          >
             <span className="truncate">{bgVideoName}</span>
-            <input
-              type="file"
-              accept="video/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onBgVideoSelect(file);
-              }}
-            />
-          </label>
+          </button>
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onBgVideoSelect(createAssetFromFile(file));
+            }}
+          />
           <p className="text-[11px] text-slate-400">
             El video se reproduce en bucle silencioso sincronizado con el
             lienzo.

@@ -2,8 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useRef, useState } from "react";
 import type {
+  CustomFontAsset,
   ExportFormatOption,
   LyricCue,
+  MediaAssetSource,
   OverlaySettings,
   ToastType,
 } from "../types/studio";
@@ -21,10 +23,11 @@ export interface StartRecordingParams {
   settings: OverlaySettings;
   lyricsCues: LyricCue[];
   hasAudio: boolean;
-  audioFile: File | null;
-  logoFile: File | null;
-  bgImageFile: File | null;
-  bgVideoFile: File | null;
+  audioAsset: MediaAssetSource | null;
+  logoAsset: MediaAssetSource | null;
+  bgImageAsset: MediaAssetSource | null;
+  bgVideoAsset: MediaAssetSource | null;
+  customFonts: CustomFontAsset[];
   totalDurationSec: number;
   onNativeProgress: (
     progress: number,
@@ -60,7 +63,29 @@ async function saveFileToTemp(file: File): Promise<string> {
 }
 
 /**
- * Encapsula la exportación nativa en Rust + FFmpeg (sin leer frames del canvas)
+ * Si el archivo fue elegido mediante el diálogo nativo o drag & drop de Tauri,
+ * devuelve su ruta del SO directamente (0 copias en RAM o disco).
+ * Sólo recurre a `save_temp_file` cuando proviene de un `File` web sin ruta nativa,
+ * registrando la ruta temporal para limpieza garantizada.
+ */
+async function resolveAssetPathForExport(
+  asset: MediaAssetSource | null,
+  createdTempPaths: string[],
+): Promise<string | null> {
+  if (!asset) return null;
+  if (asset.nativePath) {
+    return asset.nativePath;
+  }
+  if (asset.file) {
+    const tempPath = await saveFileToTemp(asset.file);
+    createdTempPaths.push(tempPath);
+    return tempPath;
+  }
+  return null;
+}
+
+/**
+ * Encapsula la exportación nativa en Rust + FFmpeg (sin leer frames del canvas ni copiar medios por IPC)
  * y fallback a MediaRecorder cuando FFmpeg no está disponible.
  */
 export function useVideoExporter() {
@@ -80,23 +105,37 @@ export function useVideoExporter() {
     async (params: StartRecordingParams) => {
       nativeRunningRef.current = true;
       setIsRecording(true);
+      const createdTempPaths: string[] = [];
+      let nativeJobSpawned = false;
 
       try {
         await params.onPrepare();
 
-        const [audioPath, logoPath, bgMediaPath] = await Promise.all([
-          params.hasAudio && params.audioFile
-            ? saveFileToTemp(params.audioFile)
-            : Promise.resolve(null),
-          params.logoFile
-            ? saveFileToTemp(params.logoFile)
-            : Promise.resolve(null),
-          params.settings.bgMode === "image" && params.bgImageFile
-            ? saveFileToTemp(params.bgImageFile)
-            : params.settings.bgMode === "video" && params.bgVideoFile
-              ? saveFileToTemp(params.bgVideoFile)
+        const bgAsset =
+          params.settings.bgMode === "image"
+            ? params.bgImageAsset
+            : params.settings.bgMode === "video"
+              ? params.bgVideoAsset
+              : null;
+
+        const [audioPath, logoPath, bgMediaPath, resolvedCustomFonts] =
+          await Promise.all([
+            params.hasAudio
+              ? resolveAssetPathForExport(params.audioAsset, createdTempPaths)
               : Promise.resolve(null),
-        ]);
+            resolveAssetPathForExport(params.logoAsset, createdTempPaths),
+            resolveAssetPathForExport(bgAsset, createdTempPaths),
+            Promise.all(
+              params.customFonts.map((cf) =>
+                resolveAssetPathForExport(cf.asset, createdTempPaths),
+              ),
+            ),
+          ]);
+        const customFontPaths = Array.from(
+          new Set(
+            resolvedCustomFonts.filter((p): p is string => Boolean(p)),
+          ),
+        );
 
         const unlistenProgress = await listen<ExportProgressEvent>(
           "export-progress",
@@ -146,7 +185,8 @@ export function useVideoExporter() {
             bgMediaPath,
             audioPath,
             logoPath,
-            customFontPaths: [],
+            customFontPaths,
+            tempPathsToCleanup: createdTempPaths,
             defaultLogoSvg: DEFAULT_LOGO_SVG,
             overlay: {
               width: params.width,
@@ -198,6 +238,7 @@ export function useVideoExporter() {
             },
           },
         });
+        nativeJobSpawned = true;
 
         params.showToast(
           `Exportando nativo ${params.width}×${params.height} @ ${params.fps} FPS (${encoder})...`,
@@ -224,6 +265,11 @@ export function useVideoExporter() {
           );
         }
       } catch (err) {
+        if (!nativeJobSpawned && createdTempPaths.length > 0) {
+          await invoke("cleanup_temp_files", { paths: createdTempPaths }).catch(
+            () => {},
+          );
+        }
         const msg = err instanceof Error ? err.message : String(err);
         console.error("Error en exportación nativa:", err);
         params.showToast("Error al exportar: " + msg, "error");

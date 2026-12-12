@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SETTINGS } from "../src/types/studio";
-import { computeOverlayLayout } from "../src/utils/canvasRenderer";
+import { DEFAULT_SETTINGS, type LyricCue } from "../src/types/studio";
+import {
+  computeOverlayLayout,
+  findActiveLyricCueIndex,
+} from "../src/utils/canvasRenderer";
 
 describe("computeOverlayLayout", () => {
   test("positions ring and left-aligned text in top-left corner at 1080p", () => {
@@ -59,5 +62,28 @@ describe("computeOverlayLayout", () => {
     expect(layout.cx).toBe(1782 * 2);
     expect(layout.cy).toBe(948 * 2);
     expect(layout.textX).toBe(1664 * 2);
+  });
+});
+
+describe("findActiveLyricCueIndex", () => {
+  const sampleCues: LyricCue[] = [
+    { start: 1.0, end: 3.5, lines: ["Uno"] },
+    { start: 4.0, end: 6.2, lines: ["Dos"] },
+    { start: 7.0, end: 9.8, lines: ["Tres"] },
+  ];
+
+  test("returns -1 for empty cues, before first, between cues, and after last", () => {
+    expect(findActiveLyricCueIndex([], 2.0)).toBe(-1);
+    expect(findActiveLyricCueIndex(sampleCues, 0.5)).toBe(-1);
+    expect(findActiveLyricCueIndex(sampleCues, 3.7)).toBe(-1);
+    expect(findActiveLyricCueIndex(sampleCues, 10.5)).toBe(-1);
+  });
+
+  test("finds matching cue index in O(log N) including boundary timestamps", () => {
+    expect(findActiveLyricCueIndex(sampleCues, 1.0)).toBe(0);
+    expect(findActiveLyricCueIndex(sampleCues, 2.2)).toBe(0);
+    expect(findActiveLyricCueIndex(sampleCues, 3.5)).toBe(0);
+    expect(findActiveLyricCueIndex(sampleCues, 5.1)).toBe(1);
+    expect(findActiveLyricCueIndex(sampleCues, 9.8)).toBe(2);
   });
 });

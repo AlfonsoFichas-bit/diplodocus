@@ -14,11 +14,53 @@ export interface RenderFrameParams {
 }
 
 /**
+ * Caché en OffscreenCanvas (o HTMLCanvasElement fallback) para imágenes estáticas de fondo
+ * con desenfoque y oscurecimiento, evitando ejecutar `ctx.filter = "blur(...)"` a 60 FPS.
+ */
+interface StaticBgCache {
+  surface: OffscreenCanvas | HTMLCanvasElement;
+  image: HTMLImageElement | null;
+  width: number;
+  height: number;
+  blur: number;
+  darken: number;
+}
+
+let staticBgCache: StaticBgCache | null = null;
+
+function createOffscreenSurface(
+  width: number,
+  height: number,
+): OffscreenCanvas | HTMLCanvasElement {
+  if (typeof OffscreenCanvas !== "undefined") {
+    return new OffscreenCanvas(width, height);
+  }
+  const el = document.createElement("canvas");
+  el.width = width;
+  el.height = height;
+  return el;
+}
+
+/**
+ * Caché de envoltura de líneas (`ctx.measureText`) para la frase activa de subtítulos.
+ */
+interface WrappedCueCache {
+  cue: LyricCue | null;
+  width: number;
+  font: string;
+  size: number;
+  uppercase: boolean;
+  lines: string[];
+}
+
+let wrappedCueCache: WrappedCueCache | null = null;
+
+/**
  * Dibuja una imagen o video cubriendo todo el lienzo (object-fit: cover),
  * aplicando desenfoque y oscurecimiento configurados.
  */
 function drawCoverMedia(
-  ctx: CanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   media: CanvasImageSource,
   mediaW: number,
   mediaH: number,
@@ -53,7 +95,13 @@ function drawCoverMedia(
     const blurScaled = bgBlur * (width / 1920);
     ctx.filter = `blur(${blurScaled}px)`;
     const pad = blurScaled * 2.2;
-    ctx.drawImage(media, offsetX - pad, offsetY - pad, drawW + pad * 2, drawH + pad * 2);
+    ctx.drawImage(
+      media,
+      offsetX - pad,
+      offsetY - pad,
+      drawW + pad * 2,
+      drawH + pad * 2,
+    );
   } else {
     ctx.drawImage(media, offsetX, offsetY, drawW, drawH);
   }
@@ -63,6 +111,109 @@ function drawCoverMedia(
     ctx.fillStyle = `rgba(0, 0, 0, ${bgDarken})`;
     ctx.fillRect(0, 0, width, height);
   }
+}
+
+function drawCachedImageBackground(
+  ctx: CanvasRenderingContext2D,
+  bgImage: HTMLImageElement,
+  width: number,
+  height: number,
+  bgBlur: number,
+  bgDarken: number,
+): void {
+  if (
+    !staticBgCache ||
+    staticBgCache.image !== bgImage ||
+    staticBgCache.width !== width ||
+    staticBgCache.height !== height ||
+    staticBgCache.blur !== bgBlur ||
+    staticBgCache.darken !== bgDarken
+  ) {
+    const surface =
+      staticBgCache &&
+      staticBgCache.width === width &&
+      staticBgCache.height === height
+        ? staticBgCache.surface
+        : createOffscreenSurface(width, height);
+
+    const offCtx = surface.getContext("2d") as
+      | CanvasRenderingContext2D
+      | OffscreenCanvasRenderingContext2D
+      | null;
+    if (!offCtx) {
+      drawCoverMedia(
+        ctx,
+        bgImage,
+        bgImage.naturalWidth,
+        bgImage.naturalHeight,
+        width,
+        height,
+        bgBlur,
+        bgDarken,
+      );
+      return;
+    }
+
+    offCtx.clearRect(0, 0, width, height);
+    drawCoverMedia(
+      offCtx,
+      bgImage,
+      bgImage.naturalWidth,
+      bgImage.naturalHeight,
+      width,
+      height,
+      bgBlur,
+      bgDarken,
+    );
+
+    staticBgCache = {
+      surface,
+      image: bgImage,
+      width,
+      height,
+      blur: bgBlur,
+      darken: bgDarken,
+    };
+  }
+
+  ctx.drawImage(staticBgCache.surface, 0, 0);
+}
+
+/**
+ * Búsqueda binaria O(log N) sobre frases de subtítulos ordenadas por `start`.
+ * Devuelve el índice de la frase activa en `lyricTime` o `-1` si no hay ninguna.
+ */
+export function findActiveLyricCueIndex(
+  cues: readonly LyricCue[],
+  lyricTime: number,
+): number {
+  const n = cues.length;
+  if (n === 0) return -1;
+
+  let lo = 0;
+  let hi = n - 1;
+  let candidate = -1;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].start <= lyricTime) {
+      candidate = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (candidate === -1) return -1;
+  if (lyricTime <= cues[candidate].end) return candidate;
+
+  // Soporte defensivo en caso de cues solapados donde un bloque anterior sea más largo
+  for (let i = candidate - 1; i >= 0 && i >= candidate - 3; i--) {
+    if (lyricTime >= cues[i].start && lyricTime <= cues[i].end) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 export interface OverlayLayout {
@@ -159,11 +310,9 @@ export function renderOverlayFrame(
     ctx.fillRect(0, 0, width, height);
   } else if (settings.bgMode === "image") {
     if (bgImage && bgImage.naturalWidth > 0) {
-      drawCoverMedia(
+      drawCachedImageBackground(
         ctx,
         bgImage,
-        bgImage.naturalWidth,
-        bgImage.naturalHeight,
         width,
         height,
         settings.bgBlur,
@@ -245,7 +394,11 @@ export function renderOverlayFrame(
   if (clampedProgress > 0.0005) {
     const baseAngleRad = (settings.ringStartAngle * Math.PI) / 180;
     const orbitRad = settings.ringRotateEnabled
-      ? (currentTimeSec * settings.ringRotateSpeed * settings.ringRotateDir * Math.PI) / 180
+      ? (currentTimeSec *
+          settings.ringRotateSpeed *
+          settings.ringRotateDir *
+          Math.PI) /
+        180
       : 0;
 
     const startAngle = baseAngleRad + orbitRad;
@@ -326,8 +479,60 @@ export function renderOverlayFrame(
 
 const BOLD_LYRIC_FONTS = new Set(["Montserrat", "Oswald", "Inter"]);
 
+function getWrappedCueLines(
+  ctx: CanvasRenderingContext2D,
+  activeCue: LyricCue,
+  width: number,
+  maxWidth: number,
+  font: string,
+  size: number,
+  uppercase: boolean,
+): string[] {
+  if (
+    wrappedCueCache &&
+    wrappedCueCache.cue === activeCue &&
+    wrappedCueCache.width === width &&
+    wrappedCueCache.font === font &&
+    wrappedCueCache.size === size &&
+    wrappedCueCache.uppercase === uppercase
+  ) {
+    return wrappedCueCache.lines;
+  }
+
+  const wrappedLines: string[] = [];
+  for (const rawLine of activeCue.lines) {
+    const displayLine = uppercase ? rawLine.toUpperCase() : rawLine;
+    if (ctx.measureText(displayLine).width <= maxWidth) {
+      wrappedLines.push(displayLine);
+    } else {
+      const words = displayLine.split(/\s+/);
+      let currentLine = "";
+      for (const word of words) {
+        const testLine = currentLine ? `${currentLine} ${word}` : word;
+        if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+          wrappedLines.push(currentLine);
+          currentLine = word;
+        } else {
+          currentLine = testLine;
+        }
+      }
+      if (currentLine) wrappedLines.push(currentLine);
+    }
+  }
+
+  wrappedCueCache = {
+    cue: activeCue,
+    width,
+    font,
+    size,
+    uppercase,
+    lines: wrappedLines,
+  };
+  return wrappedLines;
+}
+
 /**
- * Renderiza el subtítulo activo sincronizado con animación, ajuste de línea y estilo.
+ * Renderiza el subtítulo activo sincronizado con animación, ajuste de línea cacheado y estilo.
  */
 function renderLyrics(
   ctx: CanvasRenderingContext2D,
@@ -339,10 +544,9 @@ function renderLyrics(
   currentTimeSec: number,
 ): void {
   const lyricTime = currentTimeSec + settings.lyricsOffset;
-  const activeCue = lyricsCues.find(
-    (c) => lyricTime >= c.start && lyricTime <= c.end,
-  );
-  if (!activeCue) return;
+  const activeIdx = findActiveLyricCueIndex(lyricsCues, lyricTime);
+  if (activeIdx === -1) return;
+  const activeCue = lyricsCues[activeIdx];
 
   const cueDur = Math.max(0.05, activeCue.end - activeCue.start);
   const fadeDur =
@@ -378,28 +582,15 @@ function renderLyrics(
   ctx.textBaseline = "middle";
   ctx.globalAlpha = alpha;
 
-  const wrappedLines: string[] = [];
-  for (const rawLine of activeCue.lines) {
-    const displayLine = settings.lyricsUppercase
-      ? rawLine.toUpperCase()
-      : rawLine;
-    if (ctx.measureText(displayLine).width <= maxWidth) {
-      wrappedLines.push(displayLine);
-    } else {
-      const words = displayLine.split(/\s+/);
-      let currentLine = "";
-      for (const word of words) {
-        const testLine = currentLine ? `${currentLine} ${word}` : word;
-        if (ctx.measureText(testLine).width > maxWidth && currentLine) {
-          wrappedLines.push(currentLine);
-          currentLine = word;
-        } else {
-          currentLine = testLine;
-        }
-      }
-      if (currentLine) wrappedLines.push(currentLine);
-    }
-  }
+  const wrappedLines = getWrappedCueLines(
+    ctx,
+    activeCue,
+    width,
+    maxWidth,
+    settings.lyricsFont,
+    settings.lyricsSize,
+    settings.lyricsUppercase,
+  );
 
   const centerX = width / 2;
   const centerY = height * settings.lyricsPosY;
@@ -408,8 +599,7 @@ function renderLyrics(
   let translateY = 0;
   let scaleFactor = 1;
   if (settings.lyricsAnim === "fade-zoom") {
-    scaleFactor =
-      0.92 + 0.08 * animProgressIn - 0.04 * (1 - animProgressOut);
+    scaleFactor = 0.92 + 0.08 * animProgressIn - 0.04 * (1 - animProgressOut);
   } else if (settings.lyricsAnim === "fade-slide") {
     translateY =
       (1 - animProgressIn) * 26 * resScale -

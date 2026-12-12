@@ -31,6 +31,20 @@ export function createDefaultLogoImage(): Promise<HTMLImageElement> {
 }
 
 /**
+ * Carga una imagen desde una URL (asset:// de Tauri o blob: del navegador) con CORS habilitado
+ * para mantener limpio el canvas en previsualización y MediaRecorder.
+ */
+export function loadImageFromUrl(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = url;
+  });
+}
+
+/**
  * Carga una imagen desde un archivo File del usuario.
  */
 export function loadImageFromFile(file: File): Promise<HTMLImageElement> {
