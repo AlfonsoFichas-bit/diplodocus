@@ -1,4 +1,5 @@
 import type { LyricCue, OverlaySettings } from "../types/studio";
+import { resolveLyricTime } from "./exportTiming";
 
 export interface RenderFrameParams {
   width: number;
@@ -11,6 +12,11 @@ export interface RenderFrameParams {
   lyricsCues: LyricCue[];
   progress: number;
   currentTimeSec: number;
+  /**
+   * Adelanto adicional de subtítulos, usado únicamente al exportar por el
+   * fallback MediaRecorder. La vista previa debe dejarlo en 0.
+   */
+  lyricLeadSec?: number;
 }
 
 /**
@@ -300,6 +306,7 @@ export function renderOverlayFrame(
     lyricsCues,
     progress,
     currentTimeSec,
+    lyricLeadSec = 0,
   } = params;
 
   ctx.clearRect(0, 0, width, height);
@@ -473,6 +480,7 @@ export function renderOverlayFrame(
       settings,
       lyricsCues,
       currentTimeSec,
+      lyricLeadSec,
     );
   }
 }
@@ -542,8 +550,14 @@ function renderLyrics(
   settings: OverlaySettings,
   lyricsCues: LyricCue[],
   currentTimeSec: number,
+  lyricLeadSec: number,
 ): void {
-  const lyricTime = currentTimeSec + settings.lyricsOffset;
+  // Positivo = antes, igual que el offset del usuario. El lead solo se usa al exportar.
+  const lyricTime = resolveLyricTime(
+    currentTimeSec,
+    settings.lyricsOffset,
+    lyricLeadSec,
+  );
   const activeIdx = findActiveLyricCueIndex(lyricsCues, lyricTime);
   if (activeIdx === -1) return;
   const activeCue = lyricsCues[activeIdx];

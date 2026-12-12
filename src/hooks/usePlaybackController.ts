@@ -12,6 +12,7 @@ import type {
   ToastType,
 } from "../types/studio";
 import { renderOverlayFrame } from "../utils/canvasRenderer";
+import { EXPORT_SUBTITLE_LEAD_SEC } from "../utils/exportTiming";
 
 export interface PlaybackClockSnapshot {
   progress: number;
@@ -265,6 +266,8 @@ export function usePlaybackController({
           lyricsCues: lyricsCuesRef.current,
           progress: sim.progress,
           currentTimeSec,
+          // Solo el fallback MediaRecorder graba este canvas en vivo.
+          lyricLeadSec: isRecordingRef.current ? EXPORT_SUBTITLE_LEAD_SEC : 0,
         });
       }
 

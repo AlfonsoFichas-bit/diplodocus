@@ -26,6 +26,15 @@ pub struct AssLyricsConfig {
     pub stroke_width: f64,
 }
 
+/// Adelanto fijo aplicado a los subtítulos **solo al exportar**.
+///
+/// ASS solo resuelve centésimas de segundo, por lo que se adelantan dos
+/// centésimas (20 ms) de forma representable y perceptible.
+///
+/// ESPECIFICACIÓN DE DISEÑO: no modificar ni eliminar este valor sin instrucción
+/// explícita del usuario. Ver `AGENTS.md`.
+pub const EXPORT_SUBTITLE_LEAD_SEC: f64 = 0.020;
+
 fn hex_to_ass_bgr(hex: &str) -> String {
     let clean = hex.trim().trim_start_matches('#');
     if clean.len() == 6 {
@@ -128,9 +137,12 @@ pub fn generate_ass_subtitles(cues: &[LyricCue], cfg: &AssLyricsConfig) -> Strin
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
     );
 
+    // El adelanto de exportación se suma al offset del usuario (positivo = antes).
+    let effective_offset = cfg.offset + EXPORT_SUBTITLE_LEAD_SEC;
+
     for cue in cues {
-        let start = cue.start - cfg.offset;
-        let end = cue.end - cfg.offset;
+        let start = cue.start - effective_offset;
+        let end = cue.end - effective_offset;
         if end <= 0.0 || end <= start {
             continue;
         }
@@ -286,8 +298,23 @@ mod tests {
 
         let ass = generate_ass_subtitles(&cues, &cfg);
         assert!(ass.contains("WrapStyle: 1"));
-        // start = 1.50, end = 4.50, fade = 0.25 -> split = 4.25
-        assert!(ass.contains("Dialogue: 0,0:00:01.50,0:00:04.25,Default,,0,0,0,,{\\fad(250,0)\\move(960,566,960,540,0,250)}FIRST LINE\\NSECOND \\{TAG\\}"));
-        assert!(ass.contains("Dialogue: 0,0:00:04.25,0:00:04.50,Default,,0,0,0,,{\\fad(0,250)\\move(960,540,960,522,0,250)}FIRST LINE\\NSECOND \\{TAG\\}"));
+        // start = 2.00 - 0.52 = 1.48, end = 5.00 - 0.52 = 4.48, fade = 0.25 -> split = 4.23
+        assert!(ass.contains("Dialogue: 0,0:00:01.48,0:00:04.23,Default,,0,0,0,,{\\fad(250,0)\\move(960,566,960,540,0,250)}FIRST LINE\\NSECOND \\{TAG\\}"));
+        assert!(ass.contains("Dialogue: 0,0:00:04.23,0:00:04.48,Default,,0,0,0,,{\\fad(0,250)\\move(960,540,960,522,0,250)}FIRST LINE\\NSECOND \\{TAG\\}"));
+    }
+
+    #[test]
+    fn advances_export_cues_by_two_ass_centiseconds() {
+        let mut cfg = sample_config();
+        cfg.offset = 0.0;
+        let cues = vec![LyricCue {
+            start: 2.0,
+            end: 5.0,
+            lines: vec!["Lead".into()],
+        }];
+
+        let ass = generate_ass_subtitles(&cues, &cfg);
+        // 20 ms = dos centésimas ASS: aparece y desaparece exactamente 20 ms antes.
+        assert!(ass.contains("Dialogue: 0,0:00:01.98,0:00:04.98,Default,,0,0,0,,{\\pos(960,540)\\fad(250,250)}LEAD"));
     }
 }
